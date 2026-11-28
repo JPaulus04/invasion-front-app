@@ -6615,7 +6615,8 @@ final class OutpostScene: SKScene {
                   index:i+31,opacity:0.85)
         }
         #if DEBUG
-        print("[BUILD342 RECLAMATION] world=\(displayWorld) textures=\(materials.count) patches=\(root.children.filter{$0.name==\"flagshipAuthoredReclamation\"}.count)")
+        let reclamationCount = root.children.filter { $0.name == "flagshipAuthoredReclamation" }.count
+        print("[BUILD342 RECLAMATION] world=\(displayWorld) textures=\(materials.count) patches=\(reclamationCount)")
         #endif
     }
 
