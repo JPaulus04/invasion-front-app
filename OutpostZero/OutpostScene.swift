@@ -4692,6 +4692,98 @@ final class OutpostScene: SKScene {
             bank.zPosition = -0.08
             node.addChild(bank)
         }
+        // The bank needs visible structure, not another translucent wash.
+        // Build a low, irregular cut rim out of the existing biome surface.
+        // Its entire solid-looking portion sits outside the wet polygon;
+        // the submerged shelf inside still communicates the hazard extent.
+        if let material {
+            let reach=min(19,max(8,span*0.30))
+            let pad=reach+5
+            let canvas=CGSize(width:w+pad*2,height:h+pad*2)
+            let rimFormat=UIGraphicsImageRendererFormat()
+            rimFormat.opaque=false
+            rimFormat.scale=min(2,768/max(canvas.width,canvas.height))
+            let rimImage=UIGraphicsImageRenderer(size:canvas,format:rimFormat).image { context in
+                let cg=context.cgContext
+                cg.translateBy(x:canvas.width/2,y:canvas.height/2)
+                cg.scaleBy(x:1,y:-1)
+                // Explicitly exclude every point inside the wet polygon.
+                cg.addRect(CGRect(x:-canvas.width/2,y:-canvas.height/2,width:canvas.width,height:canvas.height))
+                cg.addPath(path)
+                cg.clip(using:.evenOdd)
+                let segments=max(5,min(13,Int((top-bottom)/10)))
+                let rim=CGMutablePath()
+                rim.move(to:CGPoint(x:edgeX,y:bottom))
+                rim.addLine(to:CGPoint(x:edgeX,y:top))
+                for j in (0..<segments).reversed() {
+                    let t=CGFloat(j)/CGFloat(segments)
+                    let next=CGFloat(j+1)/CGFloat(segments)
+                    let tmid=(t+next)/2
+                    let width=reach*sin(.pi*tmid)*(0.48+0.52*abs(sin(tmid*14.7+CGFloat(displayWorld))))
+                    rim.addQuadCurve(to:CGPoint(x:edgeX-sign*reach*sin(.pi*t)*0.34,
+                                                y:bottom+(top-bottom)*t),
+                                     control:CGPoint(x:edgeX-sign*width,
+                                                     y:bottom+(top-bottom)*tmid))
+                }
+                rim.closeSubpath()
+                let shadow:UIColor
+                let highlight:UIColor
+                switch displayWorld {
+                case 2:
+                    shadow=UIColor(red:0.19,green:0.20,blue:0.09,alpha:1)
+                    highlight=UIColor(red:0.61,green:0.57,blue:0.32,alpha:1)
+                case 3:
+                    shadow=UIColor(red:0.19,green:0.31,blue:0.42,alpha:1)
+                    highlight=UIColor(red:0.86,green:0.93,blue:0.98,alpha:1)
+                default:
+                    shadow=UIColor(red:0.16,green:0.12,blue:0.09,alpha:1)
+                    highlight=UIColor(red:0.58,green:0.38,blue:0.24,alpha:1)
+                }
+                cg.saveGState()
+                cg.addPath(rim)
+                cg.clip()
+                let sample=max(64,span*2.1)
+                cg.draw(material,in:CGRect(x:edgeX-sample/2,y:bottom-sample*0.15,
+                                           width:sample,height:max(sample,top-bottom+8)))
+                // Across-bank directional lighting gives a readable slope:
+                // illuminated dry surface, darker material at the wet edge.
+                if let slope=CGGradient(colorsSpace:cs,colors:[shadow.withAlphaComponent(0.78).cgColor,
+                    highlight.withAlphaComponent(0.18).cgColor,
+                    highlight.withAlphaComponent(0.48).cgColor] as CFArray,
+                    locations:[0,0.45,1]) {
+                    cg.drawLinearGradient(slope,start:CGPoint(x:edgeX,y:0),
+                        end:CGPoint(x:edgeX-sign*reach,y:0),options:[.drawsBeforeStartLocation,.drawsAfterEndLocation])
+                }
+                cg.setLineCap(.round)
+                for j in 0..<segments {
+                    let t=(CGFloat(j)+0.40)/CGFloat(segments)
+                    let y=bottom+(top-bottom)*t
+                    let length=reach*sin(.pi*t)*(0.30+0.20*abs(sin(t*23)))
+                    cg.move(to:CGPoint(x:edgeX-sign*length*0.20,y:y-1))
+                    cg.addQuadCurve(to:CGPoint(x:edgeX-sign*length,y:y+2.5),
+                                    control:CGPoint(x:edgeX-sign*length*0.64,y:y+0.8))
+                    cg.setLineWidth(0.9)
+                    cg.setStrokeColor(shadow.withAlphaComponent(0.40).cgColor)
+                    cg.strokePath()
+                }
+                cg.restoreGState()
+                // Break up the outside edge with localized soft contact,
+                // leaving the existing floor visible between deposits.
+                cg.setLineJoin(.round)
+                for step in (1...4).reversed() {
+                    cg.addPath(rim)
+                    cg.setLineWidth(CGFloat(step)*1.7)
+                    cg.setStrokeColor(shadow.withAlphaComponent(0.06).cgColor)
+                    cg.strokePath()
+                }
+            }
+            let rimNode=SKSpriteNode(texture:SKTexture(image:rimImage))
+            rimNode.name="flagshipMaterialCutBank"
+            rimNode.texture?.filteringMode = .linear
+            rimNode.size=canvas
+            rimNode.zPosition = -0.035
+            node.addChild(rimNode)
+        }
     }
 
     private func rebuildTerrainHazards() {
@@ -6604,6 +6696,18 @@ final class OutpostScene: SKScene {
                 stamp(x:x+sign*width*0.21,y:y+width*0.16,width:width*0.55,height:width*0.70,
                       index:index+19,opacity:opacity*0.76)
             }
+        }
+        // Add deliberate inward weathering tongues. These are flat
+        // surface material, not objects or collision changes. They break
+        // up the repeated edge islands while leaving most of the central
+        // passage clean enough for actors and attack telegraphs.
+        let tongues:[(CGFloat,CGFloat,CGFloat)] = [(0.29,0.29,0.64),(0.67,0.43,0.52),
+            (0.32,0.72,0.62),(0.70,0.88,0.46)]
+        for (i,tongue) in tongues.enumerated() {
+            let width=base*tongue.2
+            stamp(x:b.minX+b.width*tongue.0,y:b.minY+b.height*tongue.1,
+                  width:width,height:width*1.18,index:43+i,
+                  opacity:displayWorld == 3 ? 0.56 : 0.62)
         }
         // Tie every hazard to the surrounding material with real painted
         // granularity. The liquid renderer stays above these flat layers.
