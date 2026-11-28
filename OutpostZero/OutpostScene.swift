@@ -4532,6 +4532,168 @@ final class OutpostScene: SKScene {
         return assets.allSatisfy { worldOneTexture(named: $0) != nil } ? id : nil
     }
 
+    /// A material-connected shoreline for the flagship prototype.
+    /// Retain the entire wet warning footprint, but make the visible deep
+    /// water break into irregular shallows at the long, cut-off edge.
+    /// The authoritative polygon and sprite size are unchanged.
+    private func refineFlagshipShoreline(on node:SKShapeNode,patch:TerrainHazards.Patch,
+                                          displayWorld:Int) {
+        guard wave == 1, !expandedArenaPreview, patch.kind != .rubble else { return }
+        let w=patch.frame.width, h=patch.frame.height
+        let vertices=patch.outline.map{CGPoint(x:$0.x*w,y:$0.y*h)}
+        guard vertices.count >= 3, w>4, h>4 else { return }
+        // Locate the actual long straight edge, not a guessed screen side.
+        guard let edge=vertices.indices.first(where:{ i in
+            let a=vertices[i], b=vertices[(i+1)%vertices.count]
+            return abs(a.x-b.x)<max(1,w*0.035) && abs(a.y-b.y)>h*0.48
+        }) else { return }
+        let a=vertices[edge], b=vertices[(edge+1)%vertices.count]
+        let edgeX=(a.x+b.x)/2
+        let sign:CGFloat=edgeX<0 ? 1 : -1
+        let bottom=min(a.y,b.y), top=max(a.y,b.y)
+        let span=min(w,h)
+        let depth=min(15,max(4,span*0.24))
+        let path=patch.outlinePath()
+        let format=UIGraphicsImageRendererFormat()
+        format.opaque=false
+        format.scale=min(2,768/max(w,h))
+        let renderer=UIGraphicsImageRenderer(size:CGSize(width:w,height:h),format:format)
+        let wet:UIColor
+        switch displayWorld {
+        case 2: wet=UIColor(red:0.42,green:0.49,blue:0.16,alpha:1)
+        case 3: wet=UIColor(red:0.45,green:0.62,blue:0.70,alpha:1)
+        default: wet=UIColor(red:0.28,green:0.39,blue:0.38,alpha:1)
+        }
+        let material=worldOneTexture(named:"world\(displayWorld)_ground_2")?.cgImage()
+        let cs=CGColorSpaceCreateDeviceRGB()
+        for name in ["dimensionalLiquidIdle","dimensionalLiquidActive"] {
+            guard let sprite=node.childNode(withName:name) as? SKSpriteNode,
+                  let original=sprite.texture?.cgImage() else { continue }
+            let active=name=="dimensionalLiquidActive"
+            let composed=renderer.image { context in
+                let cg=context.cgContext
+                let rect=CGRect(x:0,y:0,width:w,height:h)
+                UIImage(cgImage:original).draw(in:rect)
+                cg.translateBy(x:w/2,y:h/2)
+                cg.scaleBy(x:1,y:-1)
+                cg.addPath(path)
+                cg.clip()
+                // A scalloped wet shelf, tapering to the ends of the
+                // edge. Actual terrain detail is visible through it.
+                let shelf=CGMutablePath()
+                shelf.move(to:CGPoint(x:edgeX,y:bottom))
+                let steps=max(7,min(16,Int(ceil((top-bottom)/7))))
+                for i in 1...steps {
+                    let t=CGFloat(i)/CGFloat(steps)
+                    let prior=CGFloat(i-1)/CGFloat(steps)
+                    let taper=sin(.pi*t)
+                    let width=depth*(0.34+0.66*abs(sin(t*13.7+CGFloat(displayWorld))))*taper
+                    let controlY=bottom+(top-bottom)*(prior+t)/2
+                    let controlX=edgeX+sign*(width+depth*0.22*taper)
+                    shelf.addQuadCurve(to:CGPoint(x:edgeX+sign*width,y:bottom+(top-bottom)*t),
+                                       control:CGPoint(x:controlX,y:controlY))
+                }
+                shelf.addLine(to:CGPoint(x:edgeX,y:top))
+                shelf.closeSubpath()
+                // Show a moist, textured material transition inside the
+                // boundary. Never present any part as safe dry ground.
+                cg.saveGState()
+                cg.addPath(shelf)
+                cg.clip()
+                if let material {
+                    cg.setAlpha(0.55)
+                    let sample=max(64,span*2.8)
+                    cg.draw(material,in:CGRect(x:edgeX-sample/2,y:bottom-sample*0.15,
+                                               width:sample,height:max(sample,top-bottom+8)))
+                    cg.setAlpha(1)
+                }
+                cg.setFillColor(wet.withAlphaComponent(active ? 0.62 : 0.46).cgColor)
+                cg.fill(CGRect(x:-w/2,y:-h/2,width:w,height:h))
+                cg.restoreGState()
+                // Soften the join without redrawing the geometric boundary
+                // with a bright line. Keep the hazard readable in both states.
+                cg.setLineJoin(.round)
+                for i in (1...6).reversed() {
+                    cg.addPath(shelf)
+                    cg.setLineWidth(depth*0.48*CGFloat(i)/6)
+                    cg.setStrokeColor(wet.withAlphaComponent(0.055).cgColor)
+                    cg.strokePath()
+                }
+                // Broken small reflections along the submerged shelf,
+                // suggesting depth rather than a continuous flat polygon.
+                let count=max(4,min(15,Int((top-bottom)/8)))
+                for j in 0..<count {
+                    let t=(CGFloat(j)+0.45)/CGFloat(count)
+                    let taper=sin(.pi*t)
+                    let x=edgeX+sign*depth*(0.2+0.48*abs(sin(t*13.7+CGFloat(displayWorld))))*taper
+                    let y=bottom+(top-bottom)*t
+                    guard let glint=CGGradient(colorsSpace:cs,
+                        colors:[wet.withAlphaComponent(0.28).cgColor,wet.withAlphaComponent(0).cgColor] as CFArray,
+                        locations:[0,1]) else { continue }
+                    cg.saveGState()
+                    cg.translateBy(x:x,y:y)
+                    cg.scaleBy(x:0.6,y:1.4)
+                    cg.drawRadialGradient(glint,startCenter:.zero,startRadius:0,
+                                          endCenter:.zero,endRadius:max(1.3,depth*0.21),options:[])
+                    cg.restoreGState()
+                }
+            }
+            sprite.texture=SKTexture(image:composed)
+            sprite.texture?.filteringMode = .linear
+        }
+        // Add a wide, textured slope on the dry side. Existing ground
+        // detail provides the grain; a feathered, asymmetric silhouette
+        // is generated in memory and never affects collision or damage.
+        if let material {
+            let pad=min(26,max(10,span*0.30))
+            let canvas=CGSize(width:w+2*pad,height:h+2*pad)
+            let bankFormat=UIGraphicsImageRendererFormat()
+            bankFormat.opaque=false
+            bankFormat.scale=min(2,768/max(canvas.width,canvas.height))
+            let image=UIGraphicsImageRenderer(size:canvas,format:bankFormat).image { context in
+                let cg=context.cgContext
+                let rect=CGRect(origin:.zero,size:canvas)
+                cg.translateBy(x:canvas.width/2,y:canvas.height/2)
+                cg.scaleBy(x:1,y:-1)
+                cg.beginTransparencyLayer(auxiliaryInfo:nil)
+                let count=max(5,min(18,Int((top-bottom)/6)))
+                for j in 0..<count {
+                    let t=(CGFloat(j)+0.5)/CGFloat(count)
+                    let radius=pad*(0.45+0.38*abs(sin(t*19.4)))
+                    let x=edgeX-sign*radius*0.38
+                    let y=bottom+(top-bottom)*t
+                    let tone=displayWorld==3 ? UIColor(red:0.72,green:0.81,blue:0.86,alpha:1)
+                           : displayWorld==2 ? UIColor(red:0.38,green:0.37,blue:0.19,alpha:1)
+                           : UIColor(red:0.37,green:0.28,blue:0.21,alpha:1)
+                    guard let gradient=CGGradient(colorsSpace:cs,
+                        colors:[tone.withAlphaComponent(0.72).cgColor,tone.withAlphaComponent(0.35).cgColor,
+                                tone.withAlphaComponent(0).cgColor] as CFArray,locations:[0,0.50,1])
+                    else { continue }
+                    cg.saveGState()
+                    cg.translateBy(x:x,y:y)
+                    cg.scaleBy(x:1,y:1.18)
+                    cg.drawRadialGradient(gradient,startCenter:.zero,startRadius:0,
+                                          endCenter:.zero,endRadius:radius,options:[])
+                    cg.restoreGState()
+                }
+                cg.setBlendMode(.sourceAtop)
+                cg.setAlpha(0.65)
+                cg.draw(material,in:CGRect(x:-canvas.width/2,y:-canvas.height/2,
+                                           width:canvas.width,height:canvas.height))
+                cg.setAlpha(1)
+                cg.setBlendMode(.normal)
+                cg.endTransparencyLayer()
+                _=rect
+            }
+            let bank=SKSpriteNode(texture:SKTexture(image:image))
+            bank.texture?.filteringMode = .linear
+            bank.name="flagshipTexturedShore"
+            bank.size=canvas
+            bank.zPosition = -0.08
+            node.addChild(bank)
+        }
+    }
+
     private func rebuildTerrainHazards() {
         hazardScenery.removeAllChildren()
         acidVisualNodes.removeAll()
@@ -4572,6 +4734,7 @@ final class OutpostScene: SKScene {
             if patch.kind == .acid, authoredWorld == 1,
                 DimensionalLiquidPreview.install(on: shape, patch: patch,
                     seed: wave*31+hazardIndex, shoreline: .toxic) {
+                refineFlagshipShoreline(on:shape,patch:patch,displayWorld:2)
                 acidVisualNodes.append(shape)
                 hazardScenery.addChild(shape)
                 continue
@@ -4580,6 +4743,7 @@ final class OutpostScene: SKScene {
                 let shoreline: DimensionalLiquidPreview.Shoreline = authoredWorld == 3 ? .ice : .metal
                 if DimensionalLiquidPreview.install(on: shape, patch: patch,
                     seed: wave*31+hazardIndex, shoreline: shoreline) {
+                    refineFlagshipShoreline(on:shape,patch:patch,displayWorld:authoredWorld == 3 ? 3 : 4)
                     hazardScenery.addChild(shape)
                     continue
                 }
@@ -6275,8 +6439,8 @@ final class OutpostScene: SKScene {
                                         width:detailCell,height:detailCell))
                 }
             }
-            cg.setBlendMode(displayWorld == 3 ? .screen : .multiply)
-            cg.setFillColor(tint.withAlphaComponent(displayWorld == 3 ? 0.52 : 0.45).cgColor)
+            cg.setBlendMode(displayWorld == 3 ? .screen : displayWorld == 2 ? .color : .multiply)
+            cg.setFillColor(tint.withAlphaComponent(displayWorld == 3 ? 0.52 : displayWorld == 2 ? 0.75 : 0.45).cgColor)
             cg.fill(rect)
             cg.setBlendMode(.normal)
             // Apply alpha once, after composing the actual material. This
