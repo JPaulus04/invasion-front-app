@@ -179,7 +179,9 @@ enum AuthoredEnvironmentRenderer {
         let renderer = UIGraphicsImageRenderer(size: canvas.size, format: format)
         let image = renderer.image { context in
             let cg = context.cgContext
-            cg.translateBy(x: padding, y: padding)
+            // Use the same lower-left world coordinates as SpriteKit.
+            cg.translateBy(x: padding, y: canvas.height - padding)
+            cg.scaleBy(x: 1, y: -1)
             let cs = CGColorSpaceCreateDeviceRGB()
             var seed = UInt64(truncatingIfNeeded: room * 97 + world * 313)
             func random() -> CGFloat {
@@ -188,6 +190,42 @@ enum AuthoredEnvironmentRenderer {
             }
             let count = max(4, min(14, Int(ceil(bounds.height / 105))))
             let band = min(124, bounds.width * 0.28)
+            // Frost and Iron previously only varied the perimeter while
+            // the central floor repeated the same material-cell motifs.
+            // Broad, irregular world-space washes interrupt the grid
+            // without hiding the existing artwork or adding fake obstacles.
+            // Toxic already has its own full-floor material variation.
+            if world == 3 || world == 4 {
+                var floorSeed = UInt64(truncatingIfNeeded: room * 733 + world * 127)
+                func floorRandom() -> CGFloat {
+                    floorSeed = floorSeed &* 6364136223846793005 &+ 1442695040888963407
+                    return CGFloat((floorSeed >> 32) % 10000)/10000
+                }
+                let columns = max(2, min(5, Int(ceil(bounds.width/150))))
+                let rows = max(3, min(8, Int(ceil(bounds.height/150))))
+                for row in 0..<rows {
+                    for column in 0..<columns {
+                        let x = bounds.width*(CGFloat(column)+0.20+floorRandom()*0.60)/CGFloat(columns)
+                        let y = bounds.height*(CGFloat(row)+0.20+floorRandom()*0.60)/CGFloat(rows)
+                        let light = (row + column + room).isMultiple(of: 3)
+                        let color = light ? palette.0 : palette.1
+                        let alpha: CGFloat = light ? 0.16 : 0.18
+                        let radius = min(155,max(62,bounds.width*0.27))*(0.72+floorRandom()*0.46)
+                        guard let gradient = CGGradient(colorsSpace: cs,
+                            colors: [color.withAlphaComponent(alpha).cgColor,
+                                     color.withAlphaComponent(alpha*0.52).cgColor,
+                                     color.withAlphaComponent(0).cgColor] as CFArray,
+                            locations: [0,0.44,1]) else { continue }
+                        cg.saveGState()
+                        cg.translateBy(x: x,y: y)
+                        cg.rotate(by: (floorRandom()-0.5)*1.5)
+                        cg.scaleBy(x: 1.0+floorRandom()*0.35,y: 0.55+floorRandom()*0.35)
+                        cg.drawRadialGradient(gradient,startCenter:.zero,startRadius:0,
+                                              endCenter:.zero,endRadius:radius,options:[])
+                        cg.restoreGState()
+                    }
+                }
+            }
             // Edge-connected banks, with irregular gaps and widths rather
             // than a uniform outline. Keep the middle combat lane subdued.
             for side in [CGFloat(-1), CGFloat(1)] {
