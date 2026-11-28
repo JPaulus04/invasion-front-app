@@ -672,6 +672,7 @@ enum DimensionalLiquidPreview {
                                      shoreline: shoreline, random: random)
                 blendWaterShoreline(in: cg, path: path, patch: patch,
                                     shoreline: shoreline, random: random)
+                softenLiquidContour(in:cg,patch:patch,shoreline:shoreline)
                 return
             }
             // Broad irregular caustics for the original liquid preview.
@@ -762,7 +763,86 @@ enum DimensionalLiquidPreview {
             if shoreline == .toxic {
                 blendWaterShoreline(in: cg, path: path, patch: patch,
                                     shoreline: .toxic, random: random)
+                softenLiquidContour(in:cg,patch:patch,shoreline:.toxic)
             }
+        }
+    }
+
+    /// Round the visible deep-liquid contour inside the authoritative
+    /// polygon. The thin, tinted shallows remain part of the hazard;
+    /// the original collision path and sprite footprint are untouched.
+    private static func softenLiquidContour(in cg: CGContext, patch: TerrainHazards.Patch,
+                                            shoreline: Shoreline) {
+        let w = patch.frame.width, h = patch.frame.height
+        let vertices = patch.outline.map { CGPoint(x:$0.x*w,y:$0.y*h) }
+        guard vertices.count >= 3 else { return }
+        let span = min(w,h)
+        let rounding = min(4.5,max(0.8,span*0.075))
+        let signedArea = vertices.indices.reduce(CGFloat(0)) { sum,index in
+            let a = vertices[index], b = vertices[(index+1)%vertices.count]
+            return sum+a.x*b.y-b.x*a.y
+        }
+        let orientation: CGFloat = signedArea >= 0 ? 1 : -1
+        func toward(_ a: CGPoint,_ b: CGPoint) -> CGPoint {
+            let dx = b.x-a.x, dy = b.y-a.y
+            let distance = hypot(dx,dy)
+            guard distance > 0.001 else { return a }
+            let fraction = min(0.28,rounding/distance)
+            return CGPoint(x:a.x+dx*fraction,y:a.y+dy*fraction)
+        }
+        let core = CGMutablePath()
+        for i in vertices.indices {
+            let prev = vertices[(i+vertices.count-1)%vertices.count]
+            let a = vertices[i], b = vertices[(i+1)%vertices.count]
+            let start = toward(a,prev), end = toward(a,b)
+            if i == 0 { core.move(to:start) }
+            core.addQuadCurve(to:end,control:a)
+            let next = toward(b,a)
+            let dx = next.x-end.x, dy = next.y-end.y
+            let length = hypot(dx,dy)
+            guard length > 0.001 else { continue }
+            let normal = CGPoint(x:-dy/length*orientation,y:dx/length*orientation)
+            // Long straight runs gain small rounded bays; the maximum
+            // deviation is less than five world points, independent of
+            // viewport size. Short segments retain their original shape.
+            let pieces = max(1,min(6,Int(ceil(length/max(8,rounding*4)))))
+            for part in 0..<pieces {
+                let t0 = CGFloat(part)/CGFloat(pieces)
+                let t1 = CGFloat(part+1)/CGFloat(pieces)
+                let middle = (t0+t1)/2
+                let amplitude = min(rounding,length/CGFloat(pieces)*0.24)
+                    * (0.60+CGFloat((i*7+part*3)%5)*0.10)
+                let control = CGPoint(x:end.x+dx*middle+normal.x*amplitude,
+                                      y:end.y+dy*middle+normal.y*amplitude)
+                core.addQuadCurve(to:CGPoint(x:end.x+dx*t1,y:end.y+dy*t1),control:control)
+            }
+        }
+        core.closeSubpath()
+        let wash: UIColor
+        switch shoreline {
+        case .toxic: wash = UIColor(red:0.32,green:0.34,blue:0.12,alpha:1)
+        case .ice: wash = UIColor(red:0.28,green:0.46,blue:0.53,alpha:1)
+        case .metal: wash = UIColor(red:0.19,green:0.29,blue:0.30,alpha:1)
+        }
+        let outline = patch.outlinePath()
+        cg.saveGState()
+        cg.addPath(outline)
+        cg.addPath(core)
+        cg.clip(using:.evenOdd)
+        // Desaturate rather than remove the edge. The original hazardous
+        // extent stays legible, even as the deep-water silhouette rounds.
+        cg.setBlendMode(.normal)
+        cg.setFillColor(wash.withAlphaComponent(0.58).cgColor)
+        cg.fill(CGRect(x:-w/2,y:-h/2,width:w,height:h))
+        cg.restoreGState()
+        // Feather the transition so the inner contour is not another rim.
+        cg.setBlendMode(.normal)
+        cg.setLineJoin(.round)
+        for step in (1...5).reversed() {
+            cg.addPath(core)
+            cg.setLineWidth(rounding*CGFloat(step)/5)
+            cg.setStrokeColor(wash.withAlphaComponent(0.065).cgColor)
+            cg.strokePath()
         }
     }
 
