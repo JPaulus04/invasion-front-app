@@ -46,9 +46,83 @@ enum AuthoredEnvironmentRenderer {
         sprite.position = position
         // Low depth keeps combat actors and their cues readable.
         sprite.zPosition = 0.4 - (position.y-bounds.minY)/max(1, bounds.height)*0.3
+        installBiomeFoundation(asset: asset, position: position, size: size,
+                               bounds: bounds, in: root, texture: texture)
         installGroundContact(asset: asset, position: position, size: size,
                              zPosition: -0.3, in: root)
         root.addChild(sprite)
+    }
+
+    /// Link large authored landmarks to the surrounding ground with a
+    /// broad material foundation and, selectively, an existing cropped
+    /// ground-detail sprite. Do not add solid scenery to the combat area.
+    private static func installBiomeFoundation(asset: String, position: CGPoint,
+                                               size: CGSize, bounds: CGRect, in root: SKNode,
+                                               texture: (String) -> SKTexture?) {
+        guard size.height >= 70, !bounds.contains(position) else { return }
+        let material: UIColor
+        let companion: String
+        let crop: CGRect
+        if asset.hasPrefix("world2_") {
+            material = UIColor(red:0.36,green:0.40,blue:0.17,alpha:1)
+            companion = "world2_prop_debris"
+            crop = CGRect(x:28,y:24,width:456,height:314)
+        } else if asset.hasPrefix("world3_") {
+            material = UIColor(red:0.77,green:0.86,blue:0.91,alpha:1)
+            companion = "world3_prop_snowbank"
+            crop = CGRect(x:25,y:25,width:462,height:173)
+        } else if asset.hasPrefix("world4_") {
+            material = UIColor(red:0.47,green:0.30,blue:0.18,alpha:1)
+            companion = "world4_prop_debris"
+            crop = CGRect(x:25,y:25,width:462,height:260)
+        } else { return }
+        guard asset != companion else { return }
+        let seed = Int(abs(position.x.rounded()).truncatingRemainder(dividingBy:997))
+            + Int(abs(position.y.rounded()).truncatingRemainder(dividingBy:997))
+            + asset.utf8.reduce(0) { $0+Int($1) }
+        let sign: CGFloat = seed.isMultiple(of:2) ? -1 : 1
+        // The wide skirt belongs to the terrain, not the sprite. A pair of
+        // asymmetric, translucent lobes avoids a visible circular pedestal.
+        for i in 0..<2 {
+            let wash = SKSpriteNode(texture:ProductionPresentation.glow(
+                material.withAlphaComponent(i == 0 ? 0.29 : 0.20)))
+            wash.name = "biomeFoundationMaterial"
+            wash.size = CGSize(width:size.width*(i == 0 ? 1.30 : 0.82),
+                               height:size.height*(i == 0 ? 0.70 : 0.42))
+            wash.position = CGPoint(x:position.x+sign*size.width*(i == 0 ? 0.04 : 0.30),
+                                    y:position.y+size.height*(i == 0 ? 0.12 : -0.04))
+            wash.zRotation = sign*(i == 0 ? 0.18 : -0.22)
+            wash.zPosition = -16.9
+            root.addChild(wash)
+        }
+        // Existing ankle-height art adds a material transition rather than
+        // another tall prop. Use only selected landmarks to avoid patterns.
+        guard seed%3 != 0, let art = texture(companion) else { return }
+        let width = min(52,max(24,size.width*0.52))
+        let height = width*crop.height/crop.width
+        let direction: CGPoint
+        if position.x < bounds.minX { direction = CGPoint(x:-1,y:0) }
+        else if position.x > bounds.maxX { direction = CGPoint(x:1,y:0) }
+        else if position.y < bounds.minY { direction = CGPoint(x:0,y:-1) }
+        else { direction = CGPoint(x:0,y:1) }
+        let center = CGPoint(x:position.x+direction.x*width*0.45-direction.y*sign*width*0.56,
+                             y:position.y+direction.y*height*0.70+direction.x*sign*height*0.42)
+        let frame = CGRect(x:center.x-width/2,y:center.y-height/2,width:width,height:height)
+        guard !bounds.intersects(frame),
+              !root.children.contains(where: {
+                  $0.name == "biomeFoundationDetail" &&
+                  $0.calculateAccumulatedFrame().intersects(frame)
+              }) else { return }
+        let trimmed = SKTexture(rect:crop.applying(CGAffineTransform(scaleX:1.0/512,y:1.0/512)),in:art)
+        trimmed.filteringMode = .linear
+        let detail = SKSpriteNode(texture:trimmed)
+        detail.name = "biomeFoundationDetail"
+        detail.position = center
+        detail.size = CGSize(width:width,height:height)
+        detail.alpha = 0.80
+        detail.xScale = sign
+        detail.zPosition = -12.5
+        root.addChild(detail)
     }
 
     /// Connected, feathered environmental beds are a presentation layer over
