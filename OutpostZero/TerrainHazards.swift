@@ -103,12 +103,44 @@ enum TerrainHazards {
         let barrier = patch(.rubble, x: alternate ? 0.18 : 0.21,
                             y: barrierY, width: 0.24, height: 0.11,
                             bounds: bounds, alternate: alternate)
+        let selected: [Patch]
         switch world {
-        case 2: return [water, waterPocket, barrier] // Iron Wastes: coolant pools and debris
-        case 1: return [acid, acidPocket, barrier] // Toxic Crossing: pulsing acid and blocked paths
-        case 3: return [water, waterPocket, barrier] // Frost Expanse: icy pools and debris
+        case 2: selected = [water, waterPocket, barrier] // Iron Wastes: coolant pools and debris
+        case 1: selected = [acid, acidPocket, barrier] // Toxic Crossing: pulsing acid and blocked paths
+        case 3: selected = [water, waterPocket, barrier] // Frost Expanse: icy pools and debris
         default: return [water, acid, barrier]
         }
+        // Flagship experiment: remove the artificial vertical cut on the
+        // outside-facing bank. The combat-facing contour, location and
+        // bounding frame remain unchanged. Both physics and rendering use
+        // the same revised outline, so no invisible dry/wet mismatch occurs.
+        return room == 1 && !preview ? selected.map(organicOuterBank) : selected
+    }
+
+    private static func organicOuterBank(_ patch: Patch) -> Patch {
+        guard patch.kind != .rubble, patch.outline.count >= 3 else { return patch }
+        let vertices = patch.outline
+        let sign: CGFloat = patch.kind == .water ? 1 : -1
+        var outline: [CGPoint] = []
+        for i in vertices.indices {
+            let a = vertices[i], b = vertices[(i+1)%vertices.count]
+            outline.append(a)
+            guard abs(a.x-b.x) < 0.035, abs(a.y-b.y) > 0.48,
+                  abs((a.x+b.x)/2) > 0.43 else { continue }
+            // Asymmetric shallow bays and small material headlands, all
+            // recessed within the old outline. Cap the inset at 10 points
+            // on large arenas, and at 14% of the pool width on small ones.
+            let inset = min(0.14, 10/max(1,patch.frame.width))
+            let samples: [(CGFloat,CGFloat)] = [
+                (0.11,0.46),(0.23,0.94),(0.36,0.66),(0.48,0.22),
+                (0.59,0.43),(0.72,1.0),(0.85,0.74),(0.94,0.32)
+            ]
+            for (t, depth) in samples {
+                outline.append(CGPoint(x:a.x+(b.x-a.x)*t+sign*inset*depth,
+                                       y:a.y+(b.y-a.y)*t))
+            }
+        }
+        return Patch(kind:patch.kind,frame:patch.frame,outline:outline)
     }
 
     private static func patch(_ kind: Kind, x: CGFloat, y: CGFloat,

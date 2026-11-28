@@ -1857,6 +1857,8 @@ final class OutpostScene: SKScene {
             updateTerrainHazards()
             precondition(displayedAcidActive == true &&
                          (acidVisualNodes[0].childNode(
+                            withName: "dimensionalLiquidActive")?.isHidden == false ||
+                          acidVisualNodes[0].childNode(
                             withName: "illustratedTerrain") != nil ||
                           acidVisualNodes[0].childNode(
                             withName: "acidActiveVeins")?.isHidden == false) &&
@@ -2579,6 +2581,23 @@ final class OutpostScene: SKScene {
         arena.addChild(floor)
     }
 
+    /// Fixed authored tactical framing reveals nonwalkable exterior art.
+    /// No room coordinates, touch direction, collision or spawn rules change.
+    private var authoredTacticalFraming: (scale: CGFloat, offset: CGPoint) {
+        let zoom = min(0.85, WorldOneFraming.scale(size: size,
+            safeTop: view?.safeAreaInsets.top ?? 0,
+            safeBottom: view?.safeAreaInsets.bottom ?? 0))
+        let center = CGPoint(x: roomBounds.midX, y: roomBounds.midY)
+        return (zoom, CGPoint(x: center.x*(1-zoom), y: center.y*(1-zoom)))
+    }
+
+    private var hasAuthoredTacticalScenery: Bool {
+        guard wave > 0, !expandedArenaPreview, worldMapIndex != 0 else { return false }
+        return zoneScenery.childNode(withName: "authoredToxicWorld") != nil ||
+            zoneScenery.childNode(withName: "authoredFrostWorld") != nil ||
+            zoneScenery.childNode(withName: "authoredIronWorld") != nil
+    }
+
     private func updateArenaCamera(delta: TimeInterval) {
         let target: CGPoint
         if worldMapIndex == 0 && wave > 0 {
@@ -2591,6 +2610,10 @@ final class OutpostScene: SKScene {
         } else if expandedArenaPreview {
             arena.setScale(1)
             target = ArenaLayout.offset(for: pilot.position, viewportSize: size)
+        } else if hasAuthoredTacticalScenery {
+            let framing = authoredTacticalFraming
+            arena.setScale(framing.scale)
+            target = framing.offset
         } else {
             arena.setScale(1)
             target = .zero
@@ -4509,6 +4532,285 @@ final class OutpostScene: SKScene {
         return assets.allSatisfy { worldOneTexture(named: $0) != nil } ? id : nil
     }
 
+    /// A material-connected shoreline for the flagship prototype.
+    /// Retain the entire wet warning footprint, but make the visible deep
+    /// water break into irregular shallows at the long, cut-off edge.
+    /// The authoritative polygon and sprite size are unchanged.
+    private func refineFlagshipShoreline(on node:SKShapeNode,patch:TerrainHazards.Patch,
+                                          displayWorld:Int) {
+        guard wave == 1, !expandedArenaPreview, patch.kind != .rubble else { return }
+        let w=patch.frame.width, h=patch.frame.height
+        let vertices=patch.outline.map{CGPoint(x:$0.x*w,y:$0.y*h)}
+        guard vertices.count >= 3, w>4, h>4 else { return }
+        // Locate the two outer bank anchors and sample the actual polygon
+        // between them. The bank is no longer one long vertical segment;
+        // requiring that segment silently discarded the authored treatment.
+        let sign:CGFloat=patch.kind == .water ? 1 : -1
+        let outerX=vertices.map { $0.x*sign }.min() ?? 0
+        let anchors=vertices.filter { abs($0.x*sign-outerX)<max(0.2,w*0.008) }
+        guard let bottom=anchors.map({ $0.y }).min(),
+              let top=anchors.map({ $0.y }).max(),
+              top-bottom>h*0.48 else { return }
+        let edgeX=outerX*sign
+        // Find the outermost intersection with the true polygon at this
+        // height, including the new recessed bays. No second hit outline.
+        func bankX(_ t:CGFloat) -> CGFloat {
+            if t<=0 || t>=1 { return edgeX }
+            let y=bottom+(top-bottom)*t
+            var outer:CGFloat?
+            for i in vertices.indices {
+                let a=vertices[i], b=vertices[(i+1)%vertices.count]
+                guard abs(b.y-a.y)>0.0001,
+                      y>=min(a.y,b.y), y<=max(a.y,b.y) else { continue }
+                let x=a.x+(b.x-a.x)*(y-a.y)/(b.y-a.y)
+                let u=x*sign
+                outer=min(outer ?? u,u)
+            }
+            return (outer ?? outerX)*sign
+        }
+        // Include the actual contour vertices in the samples, not only
+        // uniform intervals, so the dry and wet layers follow each bay.
+        func bankSamples(_ count:Int) -> [CGFloat] {
+            var ts=(0...count).map { CGFloat($0)/CGFloat(count) }
+            ts.append(contentsOf:vertices.compactMap { point -> CGFloat? in
+                guard point.y>bottom, point.y<top else { return nil }
+                return (point.y-bottom)/(top-bottom)
+            })
+            return Array(Set(ts)).sorted()
+        }
+        let span=min(w,h)
+        let depth=min(15,max(4,span*0.24))
+        let path=patch.outlinePath()
+        let format=UIGraphicsImageRendererFormat()
+        format.opaque=false
+        format.scale=min(2,768/max(w,h))
+        let renderer=UIGraphicsImageRenderer(size:CGSize(width:w,height:h),format:format)
+        let wet:UIColor
+        switch displayWorld {
+        case 2: wet=UIColor(red:0.42,green:0.49,blue:0.16,alpha:1)
+        case 3: wet=UIColor(red:0.45,green:0.62,blue:0.70,alpha:1)
+        default: wet=UIColor(red:0.28,green:0.39,blue:0.38,alpha:1)
+        }
+        let material=worldOneTexture(named:"world\(displayWorld)_ground_2")?.cgImage()
+        let cs=CGColorSpaceCreateDeviceRGB()
+        for name in ["dimensionalLiquidIdle","dimensionalLiquidActive"] {
+            guard let sprite=node.childNode(withName:name) as? SKSpriteNode,
+                  let original=sprite.texture?.cgImage() else { continue }
+            let active=name=="dimensionalLiquidActive"
+            let composed=renderer.image { context in
+                let cg=context.cgContext
+                let rect=CGRect(x:0,y:0,width:w,height:h)
+                UIImage(cgImage:original).draw(in:rect)
+                cg.translateBy(x:w/2,y:h/2)
+                cg.scaleBy(x:1,y:-1)
+                cg.addPath(path)
+                cg.clip()
+                // A scalloped wet shelf, tapering to the ends of the
+                // edge. Actual terrain detail is visible through it.
+                let shelf=CGMutablePath()
+                let samples=bankSamples(max(12,min(28,Int(ceil((top-bottom)/4)))))
+                shelf.move(to:CGPoint(x:bankX(0),y:bottom))
+                for t in samples.dropFirst() {
+                    shelf.addLine(to:CGPoint(x:bankX(t),y:bottom+(top-bottom)*t))
+                }
+                for t in samples.reversed() {
+                    let taper=sin(.pi*t)
+                    let width=depth*(0.34+0.66*abs(sin(t*13.7+CGFloat(displayWorld))))*taper
+                    shelf.addLine(to:CGPoint(x:bankX(t)+sign*width,y:bottom+(top-bottom)*t))
+                }
+                shelf.closeSubpath()
+                // Show a moist, textured material transition inside the
+                // boundary. Never present any part as safe dry ground.
+                cg.saveGState()
+                cg.addPath(shelf)
+                cg.clip()
+                if let material {
+                    cg.setAlpha(0.55)
+                    let sample=max(64,span*2.8)
+                    cg.draw(material,in:CGRect(x:edgeX-sample/2,y:bottom-sample*0.15,
+                                               width:sample,height:max(sample,top-bottom+8)))
+                    cg.setAlpha(1)
+                }
+                cg.setFillColor(wet.withAlphaComponent(active ? 0.62 : 0.46).cgColor)
+                cg.fill(CGRect(x:-w/2,y:-h/2,width:w,height:h))
+                cg.restoreGState()
+                // Soften the join without redrawing the geometric boundary
+                // with a bright line. Keep the hazard readable in both states.
+                cg.setLineJoin(.round)
+                for i in (1...6).reversed() {
+                    cg.addPath(shelf)
+                    cg.setLineWidth(depth*0.48*CGFloat(i)/6)
+                    cg.setStrokeColor(wet.withAlphaComponent(0.055).cgColor)
+                    cg.strokePath()
+                }
+                // Broken small reflections along the submerged shelf,
+                // suggesting depth rather than a continuous flat polygon.
+                let count=max(4,min(15,Int((top-bottom)/8)))
+                for j in 0..<count {
+                    let t=(CGFloat(j)+0.45)/CGFloat(count)
+                    let taper=sin(.pi*t)
+                    let x=bankX(t)+sign*depth*(0.2+0.48*abs(sin(t*13.7+CGFloat(displayWorld))))*taper
+                    let y=bottom+(top-bottom)*t
+                    guard let glint=CGGradient(colorsSpace:cs,
+                        colors:[wet.withAlphaComponent(0.28).cgColor,wet.withAlphaComponent(0).cgColor] as CFArray,
+                        locations:[0,1]) else { continue }
+                    cg.saveGState()
+                    cg.translateBy(x:x,y:y)
+                    cg.scaleBy(x:0.6,y:1.4)
+                    cg.drawRadialGradient(glint,startCenter:.zero,startRadius:0,
+                                          endCenter:.zero,endRadius:max(1.3,depth*0.21),options:[])
+                    cg.restoreGState()
+                }
+            }
+            sprite.texture=SKTexture(image:composed)
+            sprite.texture?.filteringMode = .linear
+        }
+        // Add a wide, textured slope on the dry side. Existing ground
+        // detail provides the grain; a feathered, asymmetric silhouette
+        // is generated in memory and never affects collision or damage.
+        if let material {
+            let pad=min(26,max(10,span*0.30))
+            let canvas=CGSize(width:w+2*pad,height:h+2*pad)
+            let bankFormat=UIGraphicsImageRendererFormat()
+            bankFormat.opaque=false
+            bankFormat.scale=min(2,768/max(canvas.width,canvas.height))
+            let image=UIGraphicsImageRenderer(size:canvas,format:bankFormat).image { context in
+                let cg=context.cgContext
+                let rect=CGRect(origin:.zero,size:canvas)
+                cg.translateBy(x:canvas.width/2,y:canvas.height/2)
+                cg.scaleBy(x:1,y:-1)
+                cg.beginTransparencyLayer(auxiliaryInfo:nil)
+                let count=max(5,min(18,Int((top-bottom)/6)))
+                for j in 0..<count {
+                    let t=(CGFloat(j)+0.5)/CGFloat(count)
+                    let radius=pad*(0.45+0.38*abs(sin(t*19.4)))
+                    let x=bankX(t)-sign*radius*0.38
+                    let y=bottom+(top-bottom)*t
+                    let tone=displayWorld==3 ? UIColor(red:0.72,green:0.81,blue:0.86,alpha:1)
+                           : displayWorld==2 ? UIColor(red:0.38,green:0.37,blue:0.19,alpha:1)
+                           : UIColor(red:0.37,green:0.28,blue:0.21,alpha:1)
+                    guard let gradient=CGGradient(colorsSpace:cs,
+                        colors:[tone.withAlphaComponent(0.72).cgColor,tone.withAlphaComponent(0.35).cgColor,
+                                tone.withAlphaComponent(0).cgColor] as CFArray,locations:[0,0.50,1])
+                    else { continue }
+                    cg.saveGState()
+                    cg.translateBy(x:x,y:y)
+                    cg.scaleBy(x:1,y:1.18)
+                    cg.drawRadialGradient(gradient,startCenter:.zero,startRadius:0,
+                                          endCenter:.zero,endRadius:radius,options:[])
+                    cg.restoreGState()
+                }
+                cg.setBlendMode(.sourceAtop)
+                cg.setAlpha(0.65)
+                cg.draw(material,in:CGRect(x:-canvas.width/2,y:-canvas.height/2,
+                                           width:canvas.width,height:canvas.height))
+                cg.setAlpha(1)
+                cg.setBlendMode(.normal)
+                cg.endTransparencyLayer()
+                _=rect
+            }
+            let bank=SKSpriteNode(texture:SKTexture(image:image))
+            bank.texture?.filteringMode = .linear
+            bank.name="flagshipTexturedShore"
+            bank.size=canvas
+            bank.zPosition = -0.08
+            node.addChild(bank)
+        }
+        // The bank needs visible structure, not another translucent wash.
+        // Build a low, irregular cut rim out of the existing biome surface.
+        // Its entire solid-looking portion sits outside the wet polygon;
+        // the submerged shelf inside still communicates the hazard extent.
+        if let material {
+            let reach=min(19,max(8,span*0.30))
+            let pad=reach+5
+            let canvas=CGSize(width:w+pad*2,height:h+pad*2)
+            let rimFormat=UIGraphicsImageRendererFormat()
+            rimFormat.opaque=false
+            rimFormat.scale=min(2,768/max(canvas.width,canvas.height))
+            let rimImage=UIGraphicsImageRenderer(size:canvas,format:rimFormat).image { context in
+                let cg=context.cgContext
+                cg.translateBy(x:canvas.width/2,y:canvas.height/2)
+                cg.scaleBy(x:1,y:-1)
+                // Explicitly exclude every point inside the wet polygon.
+                cg.addRect(CGRect(x:-canvas.width/2,y:-canvas.height/2,width:canvas.width,height:canvas.height))
+                cg.addPath(path)
+                cg.clip(using:.evenOdd)
+                let segments=max(5,min(13,Int((top-bottom)/10)))
+                let rim=CGMutablePath()
+                let samples=bankSamples(segments*2)
+                rim.move(to:CGPoint(x:bankX(0),y:bottom))
+                for t in samples.dropFirst() {
+                    rim.addLine(to:CGPoint(x:bankX(t),y:bottom+(top-bottom)*t))
+                }
+                for t in samples.reversed() {
+                    let width=reach*sin(.pi*t)*(0.48+0.52*abs(sin(t*14.7+CGFloat(displayWorld))))
+                    rim.addLine(to:CGPoint(x:bankX(t)-sign*width,y:bottom+(top-bottom)*t))
+                }
+                rim.closeSubpath()
+                let shadow:UIColor
+                let highlight:UIColor
+                switch displayWorld {
+                case 2:
+                    shadow=UIColor(red:0.19,green:0.20,blue:0.09,alpha:1)
+                    highlight=UIColor(red:0.61,green:0.57,blue:0.32,alpha:1)
+                case 3:
+                    shadow=UIColor(red:0.19,green:0.31,blue:0.42,alpha:1)
+                    highlight=UIColor(red:0.86,green:0.93,blue:0.98,alpha:1)
+                default:
+                    shadow=UIColor(red:0.16,green:0.12,blue:0.09,alpha:1)
+                    highlight=UIColor(red:0.58,green:0.38,blue:0.24,alpha:1)
+                }
+                cg.saveGState()
+                cg.addPath(rim)
+                cg.clip()
+                let sample=max(64,span*2.1)
+                cg.draw(material,in:CGRect(x:edgeX-sample/2,y:bottom-sample*0.15,
+                                           width:sample,height:max(sample,top-bottom+8)))
+                // Across-bank directional lighting gives a readable slope:
+                // illuminated dry surface, darker material at the wet edge.
+                if let slope=CGGradient(colorsSpace:cs,colors:[shadow.withAlphaComponent(0.78).cgColor,
+                    highlight.withAlphaComponent(0.18).cgColor,
+                    highlight.withAlphaComponent(0.48).cgColor] as CFArray,
+                    locations:[0,0.45,1]) {
+                    cg.drawLinearGradient(slope,start:CGPoint(x:edgeX,y:0),
+                        end:CGPoint(x:edgeX-sign*reach,y:0),options:[.drawsBeforeStartLocation,.drawsAfterEndLocation])
+                }
+                cg.setLineCap(.round)
+                for j in 0..<segments {
+                    let t=(CGFloat(j)+0.40)/CGFloat(segments)
+                    let y=bottom+(top-bottom)*t
+                    let length=reach*sin(.pi*t)*(0.30+0.20*abs(sin(t*23)))
+                    let x=bankX(t)
+                    cg.move(to:CGPoint(x:x-sign*length*0.20,y:y-1))
+                    cg.addQuadCurve(to:CGPoint(x:x-sign*length,y:y+2.5),
+                                    control:CGPoint(x:x-sign*length*0.64,y:y+0.8))
+                    cg.setLineWidth(0.9)
+                    cg.setStrokeColor(shadow.withAlphaComponent(0.40).cgColor)
+                    cg.strokePath()
+                }
+                cg.restoreGState()
+                // Break up the outside edge with localized soft contact,
+                // leaving the existing floor visible between deposits.
+                cg.setLineJoin(.round)
+                for step in (1...4).reversed() {
+                    cg.addPath(rim)
+                    cg.setLineWidth(CGFloat(step)*1.7)
+                    cg.setStrokeColor(shadow.withAlphaComponent(0.06).cgColor)
+                    cg.strokePath()
+                }
+            }
+            let rimNode=SKSpriteNode(texture:SKTexture(image:rimImage))
+            rimNode.name="flagshipMaterialCutBank"
+            rimNode.texture?.filteringMode = .linear
+            rimNode.size=canvas
+            rimNode.zPosition = -0.035
+            node.addChild(rimNode)
+        }
+        #if DEBUG
+        print("[BUILD342 SHORELINE] world=\(displayWorld) room=\(wave) vertices=\(vertices.count) bankTreatment=active")
+        #endif
+    }
+
     private func rebuildTerrainHazards() {
         hazardScenery.removeAllChildren()
         acidVisualNodes.removeAll()
@@ -4546,6 +4848,23 @@ final class OutpostScene: SKScene {
                 continue
             }
             #endif
+            if patch.kind == .acid, authoredWorld == 1,
+                DimensionalLiquidPreview.install(on: shape, patch: patch,
+                    seed: wave*31+hazardIndex, shoreline: .toxic) {
+                refineFlagshipShoreline(on:shape,patch:patch,displayWorld:2)
+                acidVisualNodes.append(shape)
+                hazardScenery.addChild(shape)
+                continue
+            }
+            if patch.kind == .water, let authoredWorld, authoredWorld == 2 || authoredWorld == 3 {
+                let shoreline: DimensionalLiquidPreview.Shoreline = authoredWorld == 3 ? .ice : .metal
+                if DimensionalLiquidPreview.install(on: shape, patch: patch,
+                    seed: wave*31+hazardIndex, shoreline: shoreline) {
+                    refineFlagshipShoreline(on:shape,patch:patch,displayWorld:authoredWorld == 3 ? 3 : 4)
+                    hazardScenery.addChild(shape)
+                    continue
+                }
+            }
             switch patch.kind {
             case .water:
                 shape.fillColor = SKColor(red: 0.035, green: 0.17, blue: 0.25, alpha: 0.96)
@@ -4572,24 +4891,30 @@ final class OutpostScene: SKScene {
                 shape.lineWidth = 2
                 if authoredWorld == 1,
                     let texture = worldOneTexture(named: "world2_prop_wall") {
-                    installAuthoredRubble(on: shape, texture: texture, name: "authoredToxicRubble",
-                                          canvasCrop: CGRect(x: 34, y: 25, width: 444, height: 355))
+                    hazardScenery.addChild(authoredRubble(at: shape.position, footprint: patch.frame.size,
+                        texture: texture, name: "authoredToxicRubble", asset: "world2_prop_wall",
+                        canvasCrop: CGRect(x: 34, y: 25, width: 444, height: 355)))
+                    continue
                 } else if authoredWorld == 3,
                     let texture = worldOneTexture(named: wave.isMultiple(of: 3)
                         ? "world3_prop_wreckage" : "world3_prop_ruin_wall") {
                     let crop = wave.isMultiple(of: 3)
                         ? CGRect(x: 30, y: 25, width: 452, height: 335)
                         : CGRect(x: 34, y: 29, width: 444, height: 195)
-                    installAuthoredRubble(on: shape, texture: texture, name: "authoredFrostRubble",
-                                          canvasCrop: crop)
+                    hazardScenery.addChild(authoredRubble(at: shape.position, footprint: patch.frame.size,
+                        texture: texture, name: "authoredFrostRubble",
+                        asset: wave.isMultiple(of: 3) ? "world3_prop_wreckage" : "world3_prop_ruin_wall", canvasCrop: crop))
+                    continue
                 } else if authoredWorld == 2,
                     let texture = worldOneTexture(named: wave.isMultiple(of: 3)
                         ? "world4_prop_scrap_heap" : "world4_prop_steel_barrier") {
                     let crop = wave.isMultiple(of: 3)
                         ? CGRect(x: 34, y: 29, width: 444, height: 278)
                         : CGRect(x: 34, y: 29, width: 444, height: 254)
-                    installAuthoredRubble(on: shape, texture: texture, name: "authoredIronRubble",
-                                          canvasCrop: crop)
+                    hazardScenery.addChild(authoredRubble(at: shape.position, footprint: patch.frame.size,
+                        texture: texture, name: "authoredIronRubble",
+                        asset: wave.isMultiple(of: 3) ? "world4_prop_scrap_heap" : "world4_prop_steel_barrier", canvasCrop: crop))
+                    continue
                 } else {
                     decorateRubbleObstacle(shape, size: patch.frame.size)
                 }
@@ -4641,9 +4966,11 @@ final class OutpostScene: SKScene {
     }
 
 
-    private func installAuthoredRubble(on shape: SKShapeNode, texture: SKTexture,
-                                       name: String, canvasCrop: CGRect) {
-        guard let footprint = shape.path?.boundingBoxOfPath else { return }
+    private func authoredRubble(at position: CGPoint, footprint: CGSize, texture: SKTexture,
+                                name: String, asset: String, canvasCrop: CGRect) -> SKNode {
+        let obstacle = SKNode()
+        obstacle.name = "terrain_rubble"
+        obstacle.position = position
         // Crop only transparent padding. The 512px source coordinates start
         // at the lower left, as expected by SpriteKit's texture rect.
         let rect = canvasCrop.applying(CGAffineTransform(scaleX: 1.0/512, y: 1.0/512))
@@ -4654,14 +4981,50 @@ final class OutpostScene: SKScene {
         let scale = min(footprint.width/canvasCrop.width, footprint.height/canvasCrop.height)
         art.size = CGSize(width: canvasCrop.width*scale, height: canvasCrop.height*scale)
         art.zPosition = 0.8
-        let shadow = SKSpriteNode(texture: ProductionPresentation.glow(.black.withAlphaComponent(0.48)))
-        shadow.size = CGSize(width: art.size.width, height: art.size.height*0.32)
-        shadow.position.y = -art.size.height*0.38
-        shadow.zPosition = 0.2
-        shape.fillColor = .clear
-        shape.strokeColor = .clear
-        shape.addChild(shadow)
-        shape.addChild(art)
+        if wave == 1 && !expandedArenaPreview {
+            let companion:String
+            let companionCrop:CGRect
+            switch name {
+            case "authoredToxicRubble":
+                companion="world2_prop_debris"
+                companionCrop=CGRect(x:28,y:24,width:456,height:314)
+            case "authoredFrostRubble":
+                companion="world3_prop_snowbank"
+                companionCrop=CGRect(x:25,y:25,width:462,height:173)
+            default:
+                companion="world4_prop_debris"
+                companionCrop=CGRect(x:25,y:25,width:462,height:260)
+            }
+            if let detail=worldOneTexture(named:companion) {
+                let trimmed=SKTexture(rect:companionCrop.applying(
+                    CGAffineTransform(scaleX:1.0/512,y:1.0/512)),in:detail)
+                trimmed.filteringMode = .linear
+                // Two overlapping ankle-height deposits under the main
+                // obstacle communicate its full occupied footprint.
+                for sign:CGFloat in [-1,1] {
+                    let width=footprint.width*0.47
+                    let height=min(footprint.height*0.60,width*companionCrop.height/companionCrop.width)
+                    let base=SKSpriteNode(texture:trimmed)
+                    base.name="flagshipRubbleFoundation"
+                    base.size=CGSize(width:width,height:height)
+                    base.position=CGPoint(x:sign*footprint.width*0.24,
+                                          y:-footprint.height*0.16)
+                    base.xScale=sign
+                    base.alpha=0.90
+                    base.zPosition=0.32
+                    obstacle.addChild(base)
+                }
+            }
+        }
+        // Contact profiles use the full source canvas. Convert its measured
+        // 32px ground anchor into the cropped sprite's local coordinates.
+        let contact = CGPoint(x: (256 - canvasCrop.midX) * scale,
+                              y: (32 - canvasCrop.midY) * scale)
+        let sourceSize = CGSize(width: 512 * scale, height: 512 * scale)
+        AuthoredEnvironmentRenderer.installGroundContact(asset: asset,
+            position: contact, size: sourceSize, zPosition: 0.2, in: obstacle)
+        obstacle.addChild(art)
+        return obstacle
     }
 
     /// Authored shorelines, shallow bays and reactive industrial runoff use
@@ -5046,9 +5409,7 @@ final class OutpostScene: SKScene {
         if displayedAcidActive != acidOn {
             displayedAcidActive = acidOn
             for shape in acidVisualNodes {
-                #if DEBUG
                 if DimensionalLiquidPreview.updateAcid(on: shape, active: acidOn) { continue }
-                #endif
                 // Illustrated pools must remain transparent above their
                 // authored texture when the hazard toggles on/off.
                 if let illustration = shape.childNode(withName: "illustratedTerrain")
@@ -5604,6 +5965,8 @@ final class OutpostScene: SKScene {
         backgroundColor = worldColor(for: activeZone)
         updateZoneScenery(activeZone)
         rebuildTerrainHazards()
+        // The authored root is now installed, including on the first room.
+        if hasAuthoredTacticalScenery { updateArenaCamera(delta: 1) }
         defenseIntegrity = EquipmentDefenseRules.maximumIntegrity
         nextDefenseHitAt = combatTime + 1.5
         if activeEncounter == .equipmentDefense { installDefenseDevice() }
@@ -5905,6 +6268,703 @@ final class OutpostScene: SKScene {
         }
     }
 
+    /// Compose the visible, nonwalkable perimeter using the already-authored
+    /// props. Do not add collision, or place large scenery in combat lanes.
+    /// Expanded survival rooms reveal different edges while the camera
+    /// follows the pilot. Dress the full exterior once, not just the
+    /// initial viewport, and never place solid-looking scenery in combat.
+    private func installSurvivalExterior(in root: SKNode, displayWorld: Int) {
+        let b = roomBounds
+        let names: [String]
+        switch displayWorld {
+        case 2: names = ["world2_prop_vegetation","world2_prop_tank","world2_prop_pipe","world2_prop_boulder","world2_prop_debris"]
+        case 3: names = ["world3_prop_ice_crystal","world3_prop_frozen_boulder","world3_prop_ruin_wall","world3_prop_frozen_pillar","world3_prop_snowbank"]
+        case 4: names = ["world4_prop_scrap_heap","world4_prop_pipe","world4_prop_rusted_tank","world4_prop_broken_machine","world4_prop_debris"]
+        default: return
+        }
+        var occupied = root.children.filter {
+            $0.name?.hasPrefix("unifiedScenery_") == true
+        }.map { $0.calculateAccumulatedFrame() }
+        let anchor: CGFloat = 32.0/512.0
+        func place(x: CGFloat,y: CGFloat,h: CGFloat,index: Int) {
+            let frame = CGRect(x:x-h/2,y:y,width:h,height:h)
+            guard !b.intersects(frame),
+                  !occupied.contains(where: { $0.intersects(frame.insetBy(dx:2,dy:2)) }) else { return }
+            AuthoredEnvironmentRenderer.installGroundedProp(asset:names[(wave+index)%names.count],
+                position:CGPoint(x:x,y:y+h*anchor),size:CGSize(width:h,height:h),
+                anchorY:anchor,bounds:b,in:root,
+                texture:{ [weak self] in self?.worldOneTexture(named:$0) })
+            root.children.last?.name = "biomeExteriorLandmark"
+            occupied.append(frame)
+        }
+        // Alternate substantial forms and low companions. Centered gaps
+        // at the ends maintain visual access to entry/extraction lanes.
+        for side in 0..<2 {
+            let count = max(3,min(10,Int(ceil(b.height/110))))
+            for index in 0..<count {
+                let seed = wave*97+side*31+index*19
+                let h = CGFloat(68+seed%35)
+                let x = side == 0 ? b.minX-h/2-2 : b.maxX+h/2+2
+                let y = b.minY+b.height*(CGFloat(index)+0.5)/CGFloat(count)-h/2+CGFloat(seed%19-9)
+                place(x:x,y:y,h:h,index:index*3+side)
+            }
+            let endCount = max(4,min(9,Int(ceil(b.width/105))))
+            for index in 0..<endCount {
+                let seed = wave*53+side*23+index*17
+                let h = CGFloat(74+seed%35)
+                let x = b.minX+b.width*(CGFloat(index)+0.5)/CGFloat(endCount)
+                guard abs(x-b.midX) >= h/2+42 else { continue }
+                let y = side == 0 ? b.minY-h-3 : b.maxY+3
+                place(x:x,y:y,h:h,index:index*2+side+1)
+            }
+        }
+        #if DEBUG
+        precondition(root.children.filter { $0.name == "biomeExteriorLandmark" }
+            .allSatisfy { !b.intersects($0.calculateAccumulatedFrame()) },
+            "Survival exterior scenery must not enter playable bounds")
+        #endif
+    }
+
+    /// Room 1 art-direction prototypes. Explicit scene compositions, not
+    /// additional scatter density. No new resources, physics, or room rules.
+    /// Keep the experiment isolated until actual phone captures are approved.
+    private func installFlagshipComposition(in root: SKNode, displayWorld: Int) {
+        let b = roomBounds
+        let framing = authoredTacticalFraming
+        let viewport = CGRect(x:-framing.offset.x/framing.scale,
+                              y:-framing.offset.y/framing.scale,
+                              width:size.width/framing.scale,height:size.height/framing.scale)
+        let northLimit = (size.height-max(16,view?.safeAreaInsets.top ?? 0)-100-framing.offset.y)/framing.scale
+        let southLimit = (max(8,view?.safeAreaInsets.bottom ?? 0)-framing.offset.y)/framing.scale
+        let anchor: CGFloat = 32.0/512.0
+        let prefix = "world\(displayWorld)_prop_"
+        // Each triplet is a deliberate visual motif: large mass, connected
+        // secondary form, ground-level detail. Left/right sides differ.
+        let motifs: [[String]]
+        switch displayWorld {
+        case 2:
+            motifs = [["vegetation","boulder","debris"], ["tank","pipe","wall"],
+                      ["wall","boulder","vegetation"], ["pipe","tank","debris"],
+                      ["vegetation","boulder","wall"], ["tank","pipe","debris"]]
+        case 3:
+            motifs = [["ice_crystal","frozen_boulder","snowbank"], ["ruin_wall","frozen_pillar","snowbank"],
+                      ["frozen_boulder","ice_crystal","snowbank"], ["wreckage","frozen_pillar","snowbank"],
+                      ["ice_crystal","frozen_boulder","snowbank"], ["ruin_wall","frozen_pillar","snowbank"]]
+        case 4:
+            motifs = [["scrap_heap","broken_machine","debris"], ["rusted_tank","pipe","steel_barrier"],
+                      ["broken_machine","pipe","debris"], ["steel_barrier","scrap_heap","debris"],
+                      ["scrap_heap","broken_machine","debris"], ["pipe","rusted_tank","steel_barrier"]]
+        default: return
+        }
+        installFlagshipTerrain(in:root,displayWorld:displayWorld)
+        var placed: [SKNode] = []
+        var contacts: [CGPoint] = []
+        func place(_ kind: String,x:CGFloat,y:CGFloat,h:CGFloat) {
+            guard h >= 24, let art = worldOneTexture(named:prefix+kind) else { return }
+            let ratio = art.size().width/max(1,art.size().height)
+            let width = h*max(0.55,min(1.55,ratio))
+            let frame = CGRect(x:x-width/2,y:y,width:width,height:h)
+            let visible = viewport.intersection(frame)
+            let contact = CGPoint(x:x,y:y+h*anchor)
+            guard !b.intersects(frame), !visible.isNull,
+                  visible.width >= min(16,width*0.20), visible.height >= min(16,h*0.20),
+                  !contacts.contains(where:{ hypot($0.x-contact.x,$0.y-contact.y) < min(14,h*0.22) })
+            else { return }
+            AuthoredEnvironmentRenderer.installGroundedProp(asset:prefix+kind,
+                position:contact,size:CGSize(width:width,height:h),anchorY:anchor,bounds:b,in:root,
+                texture:{ [weak self] in self?.worldOneTexture(named:$0) })
+            if let node = root.children.last {
+                // Retain the normal Toxic renderer's named visible props;
+                // Frost/Iron keep their original separate north landmarks.
+                if displayWorld != 2 || !placed.isEmpty { node.name = "biomeExteriorLandmark" }
+                placed.append(node)
+                contacts.append(contact)
+            }
+        }
+
+        // Two substantial foreground assemblies, like Frontier Forest's
+        // framing vegetation. Intentional overlaps are exterior-only and
+        // the near approach remains unobstructed.
+        for side in 0..<2 {
+            let sign: CGFloat = side == 0 ? -1 : 1
+            let motif = motifs[side]
+            let available = b.minY-southLimit
+            let half = max(0,b.width/2-48)
+            let h = min(160,half+30,available*1.60)
+            if h >= 42 {
+                let x = b.midX+sign*(half-6)
+                place(motif[0],x:x,y:b.minY-h-4,h:h)
+                let second = h*0.73
+                place(motif[1],x:x+sign*h*0.36,y:b.minY-second-16,h:second)
+                let small = h*0.42
+                place(motif[2],x:x-sign*h*0.32,y:b.minY-small-7,h:small)
+            }
+        }
+
+        // Irregular side shoulders: three planned compositions rather than
+        // a fence of uniformly spaced individual props. Sizes and positions
+        // adapt to the visible margin, not the player's collision rectangle.
+        for side in 0..<2 {
+            let sign: CGFloat = side == 0 ? -1 : 1
+            let edge = side == 0 ? b.minX : b.maxX
+            let margin = side == 0 ? edge-viewport.minX : viewport.maxX-edge
+            guard margin >= 16 else { continue }
+            let motif = motifs[side+2]
+            let fractions: [CGFloat] = side == 0 ? [0.25,0.58,0.81] : [0.18,0.46,0.74]
+            for (i,fraction) in fractions.enumerated() {
+                let h = min(142,max(68,margin*1.65))*(i == 1 ? 1 : 0.82)
+                let centerY = b.minY+b.height*fraction
+                let x = edge+sign*(h/2+3)
+                place(motif[i%3],x:x,y:centerY-h*0.45,h:h)
+                let second = h*0.67
+                place(motif[(i+1)%3],x:edge+sign*(second/2+5),
+                      y:centerY-h*0.72,h:second)
+                let detail = h*0.42
+                place(motif[2],x:edge+sign*(detail/2+3),
+                      y:centerY+h*0.35,h:detail)
+            }
+        }
+
+        // Far-wall gate approach: broad asymmetric shoulders supporting
+        // the existing portal and north landmark placement. No HUD overlap.
+        let northHeight = min(122,max(0,northLimit-b.maxY-6),max(0,b.width/2-46))
+        if northHeight >= 34 {
+            for side in 0..<2 {
+                let sign: CGFloat = side == 0 ? -1 : 1
+                let motif = motifs[side+4]
+                let x = b.midX+sign*(b.width*0.40)
+                place(motif[0],x:x,y:b.maxY+5,h:northHeight)
+                let secondary = northHeight*0.72
+                place(motif[1],x:x-sign*northHeight*0.30,y:b.maxY+9,h:secondary)
+                let detail = northHeight*0.42
+                place(motif[2],x:x+sign*northHeight*0.36,y:b.maxY+3,h:detail)
+            }
+        }
+        #if DEBUG
+        precondition(placed.allSatisfy{ !b.intersects($0.calculateAccumulatedFrame()) },
+                     "Flagship solid art must remain outside combat")
+        print("[BUILD342 FLAGSHIP] world=\(displayWorld) room=\(wave) landmarks=\(placed.count)")
+        #endif
+    }
+
+    /// Replace the flagship's oversized floor modules with consistent
+    /// world-space material detail, then blend alternate authored textures
+    /// through an irregular multiscale coverage mask. All source art exists.
+    private func installFlagshipTerrain(in root: SKNode, displayWorld: Int) {
+        let b = roomBounds
+        let pad: CGFloat = min(144,max(64,b.width*0.30))
+        let canvas = b.insetBy(dx:-pad,dy:-pad)
+        let w = b.width, h = b.height
+        let cell: CGFloat = displayWorld == 4 ? 256 : 320
+        let prefix = "world\(displayWorld)_ground_"
+        // Smaller material modules correct the mismatch between floor
+        // panel scale and character scale. Keep identical shared tile edges.
+        let ground = AuthoredEnvironmentRenderer.tiledGround(
+            bounds:b.insetBy(dx:-300,dy:-300),origin:b.origin,cell:cell,
+            materialName:{ column,row in
+                let parity = (column & 1) ^ (row & 1)
+                var hash = UInt64(truncatingIfNeeded:column) &* 0x9E3779B185EBCA87
+                hash ^= UInt64(truncatingIfNeeded:row) &* 0xC2B2AE3D27D4EB4F
+                hash ^= UInt64(displayWorld) &* 0x165667B19E3779F9
+                hash ^= hash >> 30
+                hash = hash &* 0xBF58476D1CE4E5B9
+                hash ^= hash >> 27
+                return prefix+String(parity+2*Int(hash & 1))
+            },texture:{ [weak self] in self?.worldOneTexture(named:$0) })
+        if displayWorld == 3 {
+            for case let tile as SKSpriteNode in ground.children {
+                tile.color = SKColor(red:0.24,green:0.32,blue:0.41,alpha:1)
+                tile.colorBlendFactor = 0.17
+            }
+        }
+        root.childNode(withName:"unifiedGround")?.removeFromParent()
+        root.addChild(ground)
+        // Remove the obsolete broad wash in this prototype. Real texture
+        // contrast, not another layer of colored fog, defines the banks.
+        root.childNode(withName:"authoredCompositionBeds")?.removeFromParent()
+        let patches = TerrainHazards.patches(world:selectedWorld.id,room:wave,bounds:b)
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = false
+        format.scale = min(1.5,1024/max(1,max(canvas.width,canvas.height)))
+        let tint: UIColor
+        switch displayWorld {
+        case 2: tint = UIColor(red:0.48,green:0.52,blue:0.23,alpha:1)
+        case 3: tint = UIColor(red:0.83,green:0.91,blue:0.96,alpha:1)
+        default: tint = UIColor(red:0.65,green:0.41,blue:0.23,alpha:1)
+        }
+        let materials = [1,2,3].compactMap { worldOneTexture(named:prefix+String($0))?.cgImage() }
+        guard !materials.isEmpty else { return }
+        // Build a deterministic spatial field. The lobes are deliberate
+        // compositions (not a fence); coherent noise breaks their silhouettes
+        // into material fingers at broad, medium, and fine scales.
+        struct Island {
+            let x: CGFloat
+            let y: CGFloat
+            let rx: CGFloat
+            let ry: CGFloat
+            let weight: CGFloat
+        }
+        var islands: [Island] = []
+        let layout: [[CGFloat]] = [[0.02,0.17,0.39,0.66,0.91,1.05],
+                                   [-0.04,0.24,0.51,0.76,0.96,1.06]]
+        for side in 0..<2 {
+            let sign: CGFloat = side == 0 ? 1 : -1
+            let edge: CGFloat = side == 0 ? 0 : w
+            for (i,t) in layout[side].enumerated() {
+                let reach = [CGFloat(0.07),0.18,0.10,0.20,0.10,0.05][i]
+                let rx = w * [CGFloat(0.23),0.27,0.20,0.26,0.21,0.22][i]
+                let ry = h * [CGFloat(0.13),0.12,0.11,0.14,0.12,0.12][i]
+                islands.append(Island(x:edge+sign*w*reach,y:h*t,rx:rx,ry:ry,weight:1))
+            }
+        }
+        for patch in patches where patch.kind != .rubble {
+            let x = patch.frame.midX-b.minX, y = patch.frame.midY-b.minY
+            let edge: CGFloat = x < w/2 ? 0 : w
+            islands.append(Island(x:x,y:y,rx:patch.frame.width*1.02,
+                                  ry:patch.frame.height*0.85,weight:1.12))
+            islands.append(Island(x:(edge+x)*0.5,y:y,
+                                  rx:abs(edge-x)*0.5+patch.frame.width*0.60,
+                                  ry:patch.frame.height*0.72,weight:1))
+        }
+        func hash(_ x:Int,_ y:Int) -> CGFloat {
+            var v = UInt64(truncatingIfNeeded:x) &* 0x9E3779B185EBCA87
+            v ^= UInt64(truncatingIfNeeded:y) &* 0xC2B2AE3D27D4EB4F
+            v ^= UInt64(displayWorld) &* 0x165667B19E3779F9
+            v ^= v >> 30
+            v = v &* 0xBF58476D1CE4E5B9
+            v ^= v >> 27
+            return CGFloat(v & 0xFFFF)/65535
+        }
+        func smooth(_ x:CGFloat) -> CGFloat { x*x*(3-2*x) }
+        func noise(_ x:CGFloat,_ y:CGFloat,_ scale:CGFloat) -> CGFloat {
+            let px=x/scale, py=y/scale
+            let ix=Int(floor(px)), iy=Int(floor(py))
+            let tx=smooth(px-CGFloat(ix)), ty=smooth(py-CGFloat(iy))
+            let a=hash(ix,iy)*(1-tx)+hash(ix+1,iy)*tx
+            let c=hash(ix,iy+1)*(1-tx)+hash(ix+1,iy+1)*tx
+            return a*(1-ty)+c*ty
+        }
+        // Fixed-resolution alpha field is cheap and independent of camera.
+        // Texture detail is drawn at the higher final renderer resolution.
+        let maskScale: CGFloat = min(0.75,640/max(canvas.width,canvas.height))
+        let mw = max(1,Int(ceil(canvas.width*maskScale)))
+        let mh = max(1,Int(ceil(canvas.height*maskScale)))
+        var bytes = [UInt8](repeating:0,count:mw*mh*4)
+        for row in 0..<mh {
+            let y = canvas.height*(1-(CGFloat(row)+0.5)/CGFloat(mh))-pad
+            for column in 0..<mw {
+                let x = canvas.width*(CGFloat(column)+0.5)/CGFloat(mw)-pad
+                var field: CGFloat = 0
+                for island in islands {
+                    let dx=(x-island.x)/max(1,island.rx)
+                    let dy=(y-island.y)/max(1,island.ry)
+                    let d=dx*dx+dy*dy
+                    if d < 1.65 { field=max(field,(1-d)*island.weight) }
+                }
+                if field <= 0 { continue }
+                let detail = (noise(x,y,54)-0.5)*0.38 +
+                             (noise(x,y,19)-0.5)*0.22 +
+                             (noise(x,y,6)-0.5)*0.10
+                let coverage = min(1,max(0,(field+detail-0.08)/0.50))
+                let grain = 0.78+noise(x,y,8)*0.22
+                let alpha = UInt8((smooth(coverage)*grain*232).rounded())
+                let i=(row*mw+column)*4
+                bytes[i]=alpha; bytes[i+1]=alpha; bytes[i+2]=alpha; bytes[i+3]=alpha
+            }
+        }
+        guard let provider = CGDataProvider(data:Data(bytes) as CFData),
+              let mask = CGImage(width:mw,height:mh,bitsPerComponent:8,bitsPerPixel:32,
+                  bytesPerRow:mw*4,space:CGColorSpaceCreateDeviceRGB(),
+                  bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue),
+                  provider:provider,decode:nil,shouldInterpolate:true,intent:.defaultIntent) else { return }
+        let image = UIGraphicsImageRenderer(size:canvas.size,format:format).image { context in
+            let cg=context.cgContext
+            let rect=CGRect(origin:.zero,size:canvas.size)
+            // Reuse distinct real painted floor variants at a smaller
+            // physical detail scale, rather than stretching one room image.
+            let detailCell: CGFloat = cell*0.72
+            for row in -1...Int(ceil(canvas.height/detailCell)) {
+                for column in -1...Int(ceil(canvas.width/detailCell)) {
+                    let index=abs(row*13+column*7+displayWorld)%materials.count
+                    let tile=UIImage(cgImage:materials[index])
+                    tile.draw(in:CGRect(x:CGFloat(column)*detailCell,y:CGFloat(row)*detailCell,
+                                        width:detailCell,height:detailCell))
+                }
+            }
+            cg.setBlendMode(displayWorld == 3 ? .screen : displayWorld == 2 ? .color : .multiply)
+            cg.setFillColor(tint.withAlphaComponent(displayWorld == 3 ? 0.52 : displayWorld == 2 ? 0.75 : 0.45).cgColor)
+            cg.fill(rect)
+            cg.setBlendMode(.normal)
+            // Apply alpha once, after composing the actual material. This
+            // preserves painted grain while eliminating hard rectangle edges.
+            UIImage(cgImage:mask).draw(in:rect,blendMode:.destinationIn,alpha:1)
+        }
+        let node = SKSpriteNode(texture:SKTexture(image:image))
+        node.texture?.filteringMode = .linear
+        node.name = "flagshipConnectedTerrain"
+        node.position = CGPoint(x:canvas.midX,y:canvas.midY)
+        node.size = canvas.size
+        node.zPosition = -16.8
+        // The procedural material field becomes the supporting layer.
+        // Authored granular surface detail, not clouds of tint, is primary.
+        node.alpha = 0.48
+        root.addChild(node)
+        installFlagshipReclamation(in:root,displayWorld:displayWorld,patches:patches)
+        installFlagshipGroundDetail(in:root,displayWorld:displayWorld,patches:patches)
+    }
+
+    /// Borrow Frontier Forest's proven high-frequency reclamation treatment,
+    /// NOT its forest colors or objects. Extract the organic surface mask from
+    /// the existing painted ground art, remap the material to this biome, and
+    /// preserve the source's irregular fine-grained alpha. No new asset file.
+    private func flagshipReclaimedMaterial(source:CGImage,displayWorld:Int) -> SKTexture? {
+        let n=384
+        let cs=CGColorSpaceCreateDeviceRGB()
+        var pixels=[UInt8](repeating:0,count:n*n*4)
+        let bitmap=CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        let decoded=pixels.withUnsafeMutableBytes { raw -> Bool in
+            guard let context=CGContext(data:raw.baseAddress,width:n,height:n,bitsPerComponent:8,
+                                       bytesPerRow:n*4,space:cs,bitmapInfo:bitmap) else { return false }
+            context.interpolationQuality = .high
+            context.draw(source,in:CGRect(x:0,y:0,width:n,height:n))
+            return true
+        }
+        guard decoded else { return nil }
+        // Dark/bright pairs are physically distinct materials: contaminated
+        // moss and mineral crust, compacted snow, or oxidized steel/dust.
+        let dark:[CGFloat], light:[CGFloat]
+        switch displayWorld {
+        case 2:
+            dark=[0.20,0.26,0.08]; light=[0.62,0.69,0.24]
+        case 3:
+            dark=[0.31,0.45,0.55]; light=[0.90,0.96,1.0]
+        default:
+            dark=[0.25,0.15,0.085]; light=[0.68,0.43,0.22]
+        }
+        var nonzero=0
+        for i in stride(from:0,to:pixels.count,by:4) {
+            let a=CGFloat(pixels[i+3])/255
+            if a<0.015 { pixels[i]=0;pixels[i+1]=0;pixels[i+2]=0;pixels[i+3]=0;continue }
+            let red=min(1,CGFloat(pixels[i])/255/a)
+            let green=min(1,CGFloat(pixels[i+1])/255/a)
+            let blue=min(1,CGFloat(pixels[i+2])/255/a)
+            // Separate moss/reclaimed material from the underlying stone.
+            // The actual source stipple defines the coverage at pixel scale.
+            let chroma=min(green-red*0.91-0.014,green-blue*0.94-0.026)
+            let coverage=max(0,min(1,chroma*11))
+            let mask=coverage*coverage*(3-2*coverage)
+            let lum=red*0.2126+green*0.7152+blue*0.0722
+            let detail=max(0,min(1,(lum-0.10)*1.42))
+            let opacity=min(1,a*mask*(displayWorld==3 ? 1.05 : 0.94))
+            if opacity>0.08 { nonzero+=1 }
+            for k in 0..<3 {
+                let channel=dark[k]+(light[k]-dark[k])*detail
+                pixels[i+k]=UInt8(max(0,min(255,(channel*opacity*255).rounded())))
+            }
+            pixels[i+3]=UInt8(max(0,min(255,(opacity*255).rounded())))
+        }
+        // Do not create an effectively empty layer if an alternate source
+        // has no green reclamation pixels.
+        guard nonzero>n*n/100,
+              let provider=CGDataProvider(data:Data(pixels) as CFData),
+              let result=CGImage(width:n,height:n,bitsPerComponent:8,bitsPerPixel:32,
+                  bytesPerRow:n*4,space:cs,bitmapInfo:CGBitmapInfo(rawValue:bitmap),
+                  provider:provider,decode:nil,shouldInterpolate:true,intent:.defaultIntent)
+        else { return nil }
+        let texture=SKTexture(image:UIImage(cgImage:result))
+        texture.filteringMode = .linear
+        return texture
+    }
+
+    private func installFlagshipReclamation(in root:SKNode,displayWorld:Int,
+                                            patches:[TerrainHazards.Patch]) {
+        let b=roomBounds
+        let sourceNames=["build338_reclaim_outpost_0","build338_reclaim_outpost_1",
+                         "build338_reclaim_swamp_0","build338_reclaim_swamp_1"]
+        let materials=sourceNames.compactMap { name -> SKTexture? in
+            guard let source=worldOneTexture(named:name)?.cgImage() else { return nil }
+            return flagshipReclaimedMaterial(source:source,displayWorld:displayWorld)
+        }
+        guard !materials.isEmpty else {
+            root.childNode(withName:"flagshipConnectedTerrain")?.alpha=1
+            return
+        }
+        func stamp(x:CGFloat,y:CGFloat,width:CGFloat,height:CGFloat,index:Int,opacity:CGFloat) {
+            let art=SKSpriteNode(texture:materials[index%materials.count])
+            art.name="flagshipAuthoredReclamation"
+            art.position=CGPoint(x:x,y:y)
+            art.size=CGSize(width:width,height:height)
+            art.xScale=index.isMultiple(of:2) ? 1 : -1
+            art.zRotation=CGFloat(index%5-2)*0.12
+            art.alpha=opacity
+            art.zPosition = -16.5+CGFloat(index%3)*0.015
+            root.addChild(art)
+        }
+        // Compose broad, differently shaped connected banks. Source art's
+        // own irregular alpha controls every edge. Keep the center lane quiet.
+        let sideRows:[[CGFloat]]=[[0.02,0.16,0.36,0.62,0.87,1.02],
+                                  [-0.02,0.24,0.49,0.73,0.94,1.05]]
+        let base=min(238,max(132,b.width*0.53))
+        for side in 0..<2 {
+            let sign:CGFloat=side==0 ? 1 : -1
+            let edge=side==0 ? b.minX : b.maxX
+            for (i,t) in sideRows[side].enumerated() {
+                let index=side*11+i
+                let inset=b.width*[CGFloat(0.02),0.11,0.04,0.13,0.06,0.02][i]
+                let x=edge+sign*inset
+                let y=b.minY+b.height*t
+                let width=base*[CGFloat(1.00),0.90,1.08,0.86,1.05,1.10][i]
+                let opacity:CGFloat=displayWorld==3 ? 0.97 : displayWorld==2 ? 0.90 : 0.76
+                stamp(x:x,y:y,width:width,height:width*0.93,index:index,opacity:opacity)
+                // Smaller attached patch, with independently rotated grain
+                // and edge reach, creates an asymmetric transition.
+                stamp(x:x+sign*width*0.21,y:y+width*0.16,width:width*0.55,height:width*0.70,
+                      index:index+19,opacity:opacity*0.76)
+            }
+        }
+        // Add deliberate inward weathering tongues. These are flat
+        // surface material, not objects or collision changes. They break
+        // up the repeated edge islands while leaving most of the central
+        // passage clean enough for actors and attack telegraphs.
+        let tongues:[(CGFloat,CGFloat,CGFloat)] = [(0.29,0.29,0.64),(0.67,0.43,0.52),
+            (0.32,0.72,0.62),(0.70,0.88,0.46)]
+        for (i,tongue) in tongues.enumerated() {
+            let width=base*tongue.2
+            stamp(x:b.minX+b.width*tongue.0,y:b.minY+b.height*tongue.1,
+                  width:width,height:width*1.18,index:43+i,
+                  opacity:displayWorld == 3 ? 0.56 : 0.62)
+        }
+        // Tie every hazard to the surrounding material with real painted
+        // granularity. The liquid renderer stays above these flat layers.
+        for (i,patch) in patches.enumerated() {
+            let x=patch.frame.midX,y=patch.frame.midY
+            let edge=x<b.midX ? b.minX : b.maxX
+            let width=min(base,max(100,patch.frame.width*2.1))
+            stamp(x:(edge+x)*0.5,y:y,width:width,height:max(100,patch.frame.height*1.6),
+                  index:i+31,opacity:0.85)
+        }
+        #if DEBUG
+        let reclamationCount = root.children.filter { $0.name == "flagshipAuthoredReclamation" }.count
+        print("[BUILD342 RECLAMATION] world=\(displayWorld) textures=\(materials.count) patches=\(reclamationCount)")
+        #endif
+    }
+
+    /// Small groups of low-profile material, not additional obstacles.
+    /// Reuse the verified source crops and retain safe clearance from
+    /// hazards, the gate, entry, and the central combat corridor.
+    private func installFlagshipGroundDetail(in root:SKNode,displayWorld:Int,
+                                             patches:[TerrainHazards.Patch]) {
+        let b=roomBounds
+        let asset: String
+        let crop: CGRect
+        switch displayWorld {
+        case 2:
+            asset="world2_prop_debris"
+            crop=CGRect(x:28,y:24,width:456,height:314)
+        case 3:
+            asset="world3_prop_snowbank"
+            crop=CGRect(x:25,y:25,width:462,height:173)
+        default:
+            asset="world4_prop_debris"
+            crop=CGRect(x:25,y:25,width:462,height:260)
+        }
+        guard let art=worldOneTexture(named:asset) else { return }
+        let trimmed=SKTexture(rect:crop.applying(CGAffineTransform(scaleX:1.0/512,y:1.0/512)),in:art)
+        trimmed.filteringMode = .linear
+        var occupied = root.children.filter {
+            ["toxicGroundFragment","frostGroundSnow","ironGroundDebris","biomeFoundationDetail"].contains($0.name ?? "")
+        }.map { $0.calculateAccumulatedFrame() }
+        let protected=[entryPoint,authoredGatePosition].map {
+            CGRect(x:$0.x-66,y:$0.y-66,width:132,height:132)
+        }
+        for side in 0..<2 {
+            let sign: CGFloat = side == 0 ? 1 : -1
+            let edge = side == 0 ? b.minX : b.maxX
+            let fractions: [CGFloat] = side == 0 ? [0.18,0.37,0.64,0.87] : [0.12,0.31,0.57,0.81]
+            for (index,t) in fractions.enumerated() {
+                for j in 0..<3 {
+                    let width: CGFloat = [46,25,16][j]
+                    let height=width*crop.height/crop.width
+                    let x=edge+sign*(b.width*(0.16+CGFloat((index+j)%3)*0.035)+CGFloat(j)*8)
+                    let y=b.minY+b.height*t+CGFloat(j-1)*22
+                    let frame=CGRect(x:x-width/2,y:y-height/2,width:width,height:height)
+                    guard b.insetBy(dx:8,dy:8).contains(frame),
+                          abs(x-b.midX)>max(44,b.width*0.18)+width/2,
+                          !patches.contains(where:{$0.frame.insetBy(dx:-6,dy:-6).intersects(frame)}),
+                          !protected.contains(where:{$0.intersects(frame)}),
+                          !occupied.contains(where:{$0.intersects(frame.insetBy(dx:-3,dy:-3))})
+                    else { continue }
+                    let sprite=SKSpriteNode(texture:trimmed)
+                    sprite.name="flagshipGroundDetail"
+                    sprite.position=CGPoint(x:x,y:y)
+                    sprite.size=CGSize(width:width,height:height)
+                    sprite.xScale=(index+j).isMultiple(of:2) ? 1 : -1
+                    sprite.alpha=j == 0 ? 0.92 : 0.80
+                    sprite.zPosition = -12.4
+                    root.addChild(sprite)
+                    occupied.append(frame)
+                }
+            }
+        }
+    }
+
+    private func installVisibleExterior(in root: SKNode, displayWorld: Int) {
+        if expandedArenaPreview {
+            installSurvivalExterior(in:root,displayWorld:displayWorld)
+            return
+        }
+        if wave == 1 {
+            installFlagshipComposition(in:root,displayWorld:displayWorld)
+            return
+        }
+        let bounds = roomBounds
+        let framing = authoredTacticalFraming
+        let screen = CGRect(origin: .zero, size: size)
+        let viewport = CGRect(x: (screen.minX-framing.offset.x)/framing.scale,
+                              y: (screen.minY-framing.offset.y)/framing.scale,
+                              width: screen.width/framing.scale,
+                              height: screen.height/framing.scale)
+        let bottom = (max(8, view?.safeAreaInsets.bottom ?? 0)-framing.offset.y)/framing.scale
+        let names: [String]
+        switch displayWorld {
+        case 2: names = ["world2_prop_vegetation", "world2_prop_boulder", "world2_prop_wall", "world2_prop_debris"]
+        case 3: names = ["world3_prop_frozen_boulder", "world3_prop_snowbank", "world3_prop_ruin_wall", "world3_prop_ice_crystal"]
+        case 4: names = ["world4_prop_scrap_heap", "world4_prop_pipe", "world4_prop_steel_barrier", "world4_prop_broken_machine"]
+        default: return
+        }
+        let anchor: CGFloat = 32.0/512.0
+        var occupied = root.children.filter {
+            $0.name?.hasPrefix("unifiedScenery_") == true || $0.name == "toxicNorthLandmark"
+        }.map { $0.calculateAccumulatedFrame() }
+        @discardableResult
+        func add(_ name: String, x: CGFloat, y: CGFloat, h: CGFloat,
+                 companion: Bool = false) -> Bool {
+            guard h >= 24 else { return false }
+            let frame = CGRect(x: x-h/2, y: y, width: h, height: h)
+            let visible = viewport.intersection(frame)
+            // A small companion may overlap transparent margins of a
+            // neighboring exterior sprite, but not its central silhouette.
+            let clearance = companion ? frame.insetBy(dx: h*0.19, dy: h*0.19)
+                                      : frame.insetBy(dx: -2,dy: -2)
+            guard !visible.isNull, visible.width >= min(22,h*0.35),
+                  visible.height >= min(22,h*0.35), !bounds.intersects(frame),
+                  !occupied.contains(where: { $0.intersects(clearance) }) else { return false }
+            AuthoredEnvironmentRenderer.installGroundedProp(asset: name,
+                position: CGPoint(x: x,y: y+h*anchor), size: CGSize(width: h,height: h),
+                anchorY: anchor, bounds: bounds, in: root,
+                texture: { [weak self] in self?.worldOneTexture(named: $0) })
+            root.children.last?.name = "biomeExteriorLandmark"
+            occupied.append(frame)
+            return true
+        }
+
+        // Frame the approach and far wall with substantial biome-specific
+        // scenery. The central gate/entry opening remains clear. These are
+        // outside the room in world space, regardless of camera scale.
+        let endCaps: [String]
+        switch displayWorld {
+        case 2: endCaps = ["world2_prop_tank","world2_prop_vegetation",
+                           "world2_prop_boulder","world2_prop_pipe"]
+        case 3: endCaps = ["world3_prop_ice_crystal","world3_prop_frozen_boulder",
+                           "world3_prop_ruin_wall","world3_prop_frozen_pillar"]
+        default: endCaps = ["world4_prop_rusted_tank","world4_prop_broken_machine",
+                            "world4_prop_scrap_heap","world4_prop_pipe"]
+        }
+        let opening: CGFloat = 52
+        let capWidth = max(0,bounds.width/2-opening/2-4)
+        let southDepth = max(0,bounds.minY-bottom-4)
+        let northLimit = (size.height-max(16,view?.safeAreaInsets.top ?? 0)-100-framing.offset.y)/framing.scale
+        let northDepth = max(0,northLimit-bounds.maxY-4)
+        for (index,sign) in [CGFloat(-1),CGFloat(1)].enumerated() {
+            // Foreground silhouettes can naturally continue beyond the
+            // bottom of the screen. Sizing them to the entire safe strip
+            // made the foreground look like a row of miniature props.
+            // Their complete frames remain outside the playable rectangle.
+            let preferred = min(164,capWidth+12,southDepth*1.55)
+            if southDepth >= 30, preferred >= 40 {
+                let foreground: [String]
+                switch displayWorld {
+                case 2: foreground = ["world2_prop_vegetation","world2_prop_boulder"]
+                case 3: foreground = ["world3_prop_ice_crystal","world3_prop_frozen_boulder"]
+                default: foreground = ["world4_prop_scrap_heap","world4_prop_broken_machine"]
+                }
+                let asset = foreground[(wave+index)%foreground.count]
+                for h in [preferred,preferred*0.82,min(134,capWidth,southDepth)] {
+                    let x = bounds.midX+sign*(opening/2+h/2+6)
+                    guard add(asset,x:x,y:bounds.minY-h-3,h:h,companion:true) else { continue }
+                    let small = max(28,min(64,h*0.48))
+                    let outerX = x+sign*(h/2+small/2-10)
+                    _ = add(names[(wave+index+1)%names.count],
+                            x:outerX,y:bounds.minY-small-5,h:small,companion:true)
+                    break
+                }
+            }
+            // Keep the existing north landmarks and fill the adjoining gap
+            // with a distinct larger form; never cover HUD or portal space.
+            let nh = min(116,capWidth,northDepth)
+            if nh >= 40 {
+                let x = bounds.midX+sign*(opening/2+nh/2+4)
+                let asset = endCaps[(wave+index*2+1)%endCaps.count]
+                for shift in [CGFloat(0), nh*0.23, nh*0.46] {
+                    let y = bounds.maxY+4+shift
+                    guard y+nh*0.48 <= northLimit else { continue }
+                    if add(asset,x:x,y:y,h:nh,companion:true) { break }
+                }
+            }
+        }
+        // Compose asymmetrical groups: one dominant landmark with a
+        // smaller material-related satellite, separated by breathing room.
+        // The full sprite frames stay outside combat even when cropped
+        // naturally by the viewport. Seeded placement is stable per room.
+        let companions: [String]
+        switch displayWorld {
+        case 2: companions = ["world2_prop_debris", "world2_prop_vegetation"]
+        case 3: companions = ["world3_prop_snowbank", "world3_prop_frozen_boulder"]
+        default: companions = ["world4_prop_debris", "world4_prop_scrap_heap"]
+        }
+        for side in 0..<2 {
+            let available = side == 0 ? bounds.minX-viewport.minX : viewport.maxX-bounds.maxX
+            guard available >= 24 else { continue }
+            let count = max(2, min(5, Int(ceil(bounds.height/135))))
+            for index in 0..<count {
+                let seed = wave*31+side*13+index*19
+                // A few larger silhouettes give the edge a hierarchy
+                // rather than equal-sized objects at every interval.
+                let dominant = (index+side+wave).isMultiple(of:3)
+                let base = dominant ? min(142,max(65,available*1.90))
+                                    : min(110,max(52,available*1.40))
+                let h = base * (0.88+CGFloat(seed%13)/50)
+                let gap = CGFloat(2+seed%6)
+                let x = side == 0 ? bounds.minX-h/2-gap : bounds.maxX+h/2+gap
+                let fraction = (CGFloat(index)+0.5)/CGFloat(count)
+                let y = bounds.minY+bounds.height*fraction-h/2+CGFloat(seed%35-17)
+                let primary = names[(wave+side+index*3)%names.count]
+                // Existing offscreen authored props may occupy the first
+                // position. Try a short stagger before omitting the group.
+                var placedY: CGFloat? = nil
+                for shift in [CGFloat(0), -h*0.30, h*0.30] {
+                    if add(primary,x: x,y: y+shift,h: h) {
+                        placedY = y+shift
+                        break
+                    }
+                }
+                guard let baseY = placedY else { continue }
+                let small = max(26,min(54,h*0.56))
+                let smallX = side == 0 ? bounds.minX-small/2-2 : bounds.maxX+small/2+2
+                let companionName = companions[(seed+index)%companions.count]
+                let offsets: [CGFloat] = seed.isMultiple(of: 2) ? [h-6,-small+6] : [-small+6,h-6]
+                for offset in offsets {
+                    if add(companionName,x: smallX,y: baseY+offset,h: small,companion: true) { break }
+                }
+            }
+        }
+        #if DEBUG
+        precondition(root.children.filter { $0.name == "biomeExteriorLandmark" }
+            .allSatisfy { !bounds.intersects($0.calculateAccumulatedFrame()) },
+            "Exterior scenery must not enter playable bounds")
+        #endif
+    }
+
     private func updateZoneScenery(_ requestedZone: Int) {
         if worldMapIndex == 0 {
             zoneScenery.removeAllChildren()
@@ -5940,6 +7000,17 @@ final class OutpostScene: SKScene {
             arena.childNode(withName: "roomArtwork")?.isHidden = true
             let root = ToxicEnvironment.make(plan,
                 texture: { [weak self] in self?.worldOneTexture(named: $0) })
+            if wave == 1 && !expandedArenaPreview {
+                // The pilot room replaces the generic Toxic perimeter;
+                // remove its contact layers as well, not just the sprites.
+                for child in root.children {
+                    let name = child.name ?? ""
+                    if name.hasPrefix("unifiedScenery_") || name.hasPrefix("propGroundContact_") ||
+                       name.hasPrefix("biomeFoundation") {
+                        child.removeFromParent()
+                    }
+                }
+            }
             // In fixed-camera rooms the playable rectangle ends well
             // below the HUD. Use the actual visible nonwalkable north
             // strip, rather than relying on offscreen perimeter counts.
@@ -5978,6 +7049,11 @@ final class OutpostScene: SKScene {
                 CGRect(x: $0.x-64, y: $0.y-64, width: 128, height: 128)
             }
             if let debris = worldOneTexture(named: "world2_prop_debris") {
+                // Trim the inspected transparent border from the existing
+                // debris image; reuse a single texture for all fragments.
+                let crop = CGRect(x: 28,y: 24,width: 456,height: 314)
+                let trimmed = SKTexture(rect: crop.applying(CGAffineTransform(scaleX: 1.0/512,y: 1.0/512)), in: debris)
+                trimmed.filteringMode = .linear
                 var occupied: [CGRect] = []
                 func addFragment(x: CGFloat, y: CGFloat, width: CGFloat, facing: Int, angle: CGFloat = 0) {
                     let height = width * 0.65
@@ -5989,25 +7065,38 @@ final class OutpostScene: SKScene {
                           !patches.contains(where: { $0.frame.insetBy(dx: -8, dy: -8).intersects(envelope) }),
                           !reserved.contains(where: { $0.intersects(envelope) }),
                           !occupied.contains(where: { $0.intersects(envelope.insetBy(dx: -12, dy: -12)) }) else { return }
-                    let fragment = SKSpriteNode(texture: debris)
+                    let fragment = SKSpriteNode(texture: trimmed)
                     fragment.name = "toxicGroundFragment"
                     fragment.position = CGPoint(x: x, y: y)
-                    fragment.size = CGSize(width: width, height: height)
+                    let scale = min(width/crop.width,height/crop.height)
+                    fragment.size = CGSize(width: crop.width*scale,height: crop.height*scale)
                     fragment.xScale = CGFloat(facing)
                     fragment.zRotation = angle
-                    fragment.alpha = 0.75
+                    fragment.alpha = 0.94
+                    fragment.color = SKColor(red: 0.37,green: 0.32,blue: 0.20,alpha: 1)
+                    fragment.colorBlendFactor = 0.12
                     fragment.zPosition = -12
+                    let dx = (256-crop.midX)*scale*fragment.xScale
+                    let dy = (32-crop.midY)*scale
+                    let contact = CGPoint(x: x+dx*cos(angle)-dy*sin(angle),
+                                          y: y+dx*sin(angle)+dy*cos(angle))
+                    AuthoredEnvironmentRenderer.installGroundContact(asset: "world2_prop_debris",
+                        position: contact,size: CGSize(width:512*scale,height:512*scale),
+                        zPosition: -12.2,in: root,rotation: angle,mirrored: facing < 0,lowProfile: true)
                     root.addChild(fragment)
                     occupied.append(envelope)
                 }
                 // Tactical rooms retain their verified edge layout.
                 for side in [-1, 1] {
                     for (index, fraction) in [CGFloat(0.12), 0.29, 0.47, 0.65, 0.84].enumerated() {
-                        let width: CGFloat = 30+CGFloat((index+wave)%3)*4
-                        let inset = max(22, width*0.65+1)
+                        // Alternate larger and smaller edge deposits and
+                        // avoid forming identical rows of loose objects.
+                        let width: CGFloat = 34+CGFloat((index*2+wave+side+1)%4)*4
+                        let inset = max(22, width*0.65+1)+CGFloat((index+wave)%3)*3
                         let x = side < 0 ? roomBounds.minX+inset : roomBounds.maxX-inset
-                        let y = roomBounds.minY+roomBounds.height*fraction
-                        addFragment(x: x, y: y, width: width, facing: side)
+                        let y = roomBounds.minY+roomBounds.height*fraction+CGFloat((index*7+wave)%13-6)
+                        addFragment(x: x, y: y, width: width, facing: side,
+                                    angle: CGFloat((index+wave)%5-2)*0.10)
                     }
                 }
                 if expandedArenaPreview {
@@ -6032,6 +7121,7 @@ final class OutpostScene: SKScene {
                     }
                 }
             }
+            installVisibleExterior(in: root, displayWorld: 2)
             zoneScenery.addChild(root)
             return
         case 3?:
@@ -6049,8 +7139,10 @@ final class OutpostScene: SKScene {
             arena.childNode(withName: "campaignExterior")?.removeFromParent()
             arena.childNode(withName: "expandedArenaPreviewGround")?.isHidden = true
             arena.childNode(withName: "roomArtwork")?.isHidden = true
-            zoneScenery.addChild(FrostEnvironment.make(plan,
-                texture: { [weak self] in self?.worldOneTexture(named: $0) }))
+            let root = FrostEnvironment.make(plan,
+                texture: { [weak self] in self?.worldOneTexture(named: $0) })
+            installVisibleExterior(in: root, displayWorld: 3)
+            zoneScenery.addChild(root)
             return
         case 2?:
             let bounds = roomBounds
@@ -6067,8 +7159,10 @@ final class OutpostScene: SKScene {
             arena.childNode(withName: "campaignExterior")?.removeFromParent()
             arena.childNode(withName: "expandedArenaPreviewGround")?.isHidden = true
             arena.childNode(withName: "roomArtwork")?.isHidden = true
-            zoneScenery.addChild(IronEnvironment.make(plan,
-                texture: { [weak self] in self?.worldOneTexture(named: $0) }))
+            let root = IronEnvironment.make(plan,
+                texture: { [weak self] in self?.worldOneTexture(named: $0) })
+            installVisibleExterior(in: root, displayWorld: 4)
+            zoneScenery.addChild(root)
             return
         default:
             break
@@ -7994,7 +9088,8 @@ final class OutpostScene: SKScene {
             $0.name == "terrain_acid" || $0.name == "terrain_water"
         }
         precondition(liquids.count == roomHazards.filter { $0.kind != .rubble }.count && !liquids.isEmpty)
-        if preview {
+        let recessedLiquid = !legacyEnvironment && (1...3).contains(selectedWorld.id)
+        if preview || recessedLiquid {
             for node in liquids {
                 guard let idle = node.childNode(withName: "dimensionalLiquidIdle") as? SKSpriteNode,
                       let path = node.path, let texture = idle.texture else {
@@ -8049,6 +9144,8 @@ final class OutpostScene: SKScene {
             let fragments = root.children.filter { $0.name == "toxicGroundFragment" }
             let rubble = hazardScenery.children.compactMap { $0.childNode(withName: "authoredToxicRubble") }
             precondition(rubble.count == roomHazards.filter { $0.kind == .rubble }.count)
+            precondition(rubble.allSatisfy { !($0.parent is SKShapeNode) },
+                         "Authored props must not render a collision shape behind the art")
             // Count actual projected sprite-frame intersections, not simply
             // nodes that may be hidden outside the phone's combat viewport.
             let viewport = RoomRules.bounds(for: size)
@@ -8090,6 +9187,8 @@ final class OutpostScene: SKScene {
             let snow = root.children.filter { $0.name == "frostGroundSnow" }
             let rubble = hazardScenery.children.compactMap { $0.childNode(withName: "authoredFrostRubble") }
             precondition(rubble.count == roomHazards.filter { $0.kind == .rubble }.count)
+            precondition(rubble.allSatisfy { !($0.parent is SKShapeNode) },
+                         "Authored props must not render a collision shape behind the art")
             let viewport = RoomRules.bounds(for: size)
             func visible(_ node: SKNode) -> Bool {
                 guard let parent = node.parent else { return false }
@@ -8127,6 +9226,8 @@ final class OutpostScene: SKScene {
             let fragments = root.children.filter { $0.name == "ironGroundDebris" }
             let rubble = hazardScenery.children.compactMap { $0.childNode(withName: "authoredIronRubble") }
             precondition(rubble.count == roomHazards.filter { $0.kind == .rubble }.count)
+            precondition(rubble.allSatisfy { !($0.parent is SKShapeNode) },
+                         "Authored props must not render a collision shape behind the art")
             let viewport = RoomRules.bounds(for: size)
             func visible(_ node: SKNode) -> Bool {
                 guard let parent = node.parent else { return false }
