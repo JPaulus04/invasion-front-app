@@ -4864,6 +4864,41 @@ final class OutpostScene: SKScene {
         let scale = min(footprint.width/canvasCrop.width, footprint.height/canvasCrop.height)
         art.size = CGSize(width: canvasCrop.width*scale, height: canvasCrop.height*scale)
         art.zPosition = 0.8
+        if wave == 1 && !expandedArenaPreview {
+            let companion:String
+            let companionCrop:CGRect
+            switch name {
+            case "authoredToxicRubble":
+                companion="world2_prop_debris"
+                companionCrop=CGRect(x:28,y:24,width:456,height:314)
+            case "authoredFrostRubble":
+                companion="world3_prop_snowbank"
+                companionCrop=CGRect(x:25,y:25,width:462,height:173)
+            default:
+                companion="world4_prop_debris"
+                companionCrop=CGRect(x:25,y:25,width:462,height:260)
+            }
+            if let detail=worldOneTexture(named:companion) {
+                let trimmed=SKTexture(rect:companionCrop.applying(
+                    CGAffineTransform(scaleX:1.0/512,y:1.0/512)),in:detail)
+                trimmed.filteringMode = .linear
+                // Two overlapping ankle-height deposits under the main
+                // obstacle communicate its full occupied footprint.
+                for sign:CGFloat in [-1,1] {
+                    let width=footprint.width*0.47
+                    let height=min(footprint.height*0.60,width*companionCrop.height/companionCrop.width)
+                    let base=SKSpriteNode(texture:trimmed)
+                    base.name="flagshipRubbleFoundation"
+                    base.size=CGSize(width:width,height:height)
+                    base.position=CGPoint(x:sign*footprint.width*0.24,
+                                          y:-footprint.height*0.16)
+                    base.xScale=sign
+                    base.alpha=0.90
+                    base.zPosition=0.32
+                    obstacle.addChild(base)
+                }
+            }
+        }
         // Contact profiles use the full source canvas. Convert its measured
         // 32px ground anchor into the cropped sprite's local coordinates.
         let contact = CGPoint(x: (256 - canvasCrop.midX) * scale,
@@ -6453,8 +6488,135 @@ final class OutpostScene: SKScene {
         node.position = CGPoint(x:canvas.midX,y:canvas.midY)
         node.size = canvas.size
         node.zPosition = -16.8
+        // The procedural material field becomes the supporting layer.
+        // Authored granular surface detail, not clouds of tint, is primary.
+        node.alpha = 0.48
         root.addChild(node)
+        installFlagshipReclamation(in:root,displayWorld:displayWorld,patches:patches)
         installFlagshipGroundDetail(in:root,displayWorld:displayWorld,patches:patches)
+    }
+
+    /// Borrow Frontier Forest's proven high-frequency reclamation treatment,
+    /// NOT its forest colors or objects. Extract the organic surface mask from
+    /// the existing painted ground art, remap the material to this biome, and
+    /// preserve the source's irregular fine-grained alpha. No new asset file.
+    private func flagshipReclaimedMaterial(source:CGImage,displayWorld:Int) -> SKTexture? {
+        let n=384
+        let cs=CGColorSpaceCreateDeviceRGB()
+        var pixels=[UInt8](repeating:0,count:n*n*4)
+        let bitmap=CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+        let decoded=pixels.withUnsafeMutableBytes { raw -> Bool in
+            guard let context=CGContext(data:raw.baseAddress,width:n,height:n,bitsPerComponent:8,
+                                       bytesPerRow:n*4,space:cs,bitmapInfo:bitmap) else { return false }
+            context.interpolationQuality = .high
+            context.draw(source,in:CGRect(x:0,y:0,width:n,height:n))
+            return true
+        }
+        guard decoded else { return nil }
+        // Dark/bright pairs are physically distinct materials: contaminated
+        // moss and mineral crust, compacted snow, or oxidized steel/dust.
+        let dark:[CGFloat], light:[CGFloat]
+        switch displayWorld {
+        case 2:
+            dark=[0.20,0.26,0.08]; light=[0.62,0.69,0.24]
+        case 3:
+            dark=[0.31,0.45,0.55]; light=[0.90,0.96,1.0]
+        default:
+            dark=[0.25,0.15,0.085]; light=[0.68,0.43,0.22]
+        }
+        var nonzero=0
+        for i in stride(from:0,to:pixels.count,by:4) {
+            let a=CGFloat(pixels[i+3])/255
+            if a<0.015 { pixels[i]=0;pixels[i+1]=0;pixels[i+2]=0;pixels[i+3]=0;continue }
+            let red=min(1,CGFloat(pixels[i])/255/a)
+            let green=min(1,CGFloat(pixels[i+1])/255/a)
+            let blue=min(1,CGFloat(pixels[i+2])/255/a)
+            // Separate moss/reclaimed material from the underlying stone.
+            // The actual source stipple defines the coverage at pixel scale.
+            let chroma=min(green-red*0.91-0.014,green-blue*0.94-0.026)
+            let coverage=max(0,min(1,chroma*11))
+            let mask=coverage*coverage*(3-2*coverage)
+            let lum=red*0.2126+green*0.7152+blue*0.0722
+            let detail=max(0,min(1,(lum-0.10)*1.42))
+            let opacity=min(1,a*mask*(displayWorld==3 ? 1.05 : 0.94))
+            if opacity>0.08 { nonzero+=1 }
+            for k in 0..<3 {
+                let channel=dark[k]+(light[k]-dark[k])*detail
+                pixels[i+k]=UInt8(max(0,min(255,(channel*opacity*255).rounded())))
+            }
+            pixels[i+3]=UInt8(max(0,min(255,(opacity*255).rounded())))
+        }
+        // Do not create an effectively empty layer if an alternate source
+        // has no green reclamation pixels.
+        guard nonzero>n*n/100,
+              let provider=CGDataProvider(data:Data(pixels) as CFData),
+              let result=CGImage(width:n,height:n,bitsPerComponent:8,bitsPerPixel:32,
+                  bytesPerRow:n*4,space:cs,bitmapInfo:CGBitmapInfo(rawValue:bitmap),
+                  provider:provider,decode:nil,shouldInterpolate:true,intent:.defaultIntent)
+        else { return nil }
+        let texture=SKTexture(image:UIImage(cgImage:result))
+        texture.filteringMode = .linear
+        return texture
+    }
+
+    private func installFlagshipReclamation(in root:SKNode,displayWorld:Int,
+                                            patches:[TerrainHazards.Patch]) {
+        let b=roomBounds
+        let sourceNames=["build338_reclaim_outpost_0","build338_reclaim_outpost_1",
+                         "build338_reclaim_swamp_0","build338_reclaim_swamp_1"]
+        let materials=sourceNames.compactMap { name -> SKTexture? in
+            guard let source=worldOneTexture(named:name)?.cgImage() else { return nil }
+            return flagshipReclaimedMaterial(source:source,displayWorld:displayWorld)
+        }
+        guard !materials.isEmpty else {
+            root.childNode(withName:"flagshipConnectedTerrain")?.alpha=1
+            return
+        }
+        func stamp(x:CGFloat,y:CGFloat,width:CGFloat,height:CGFloat,index:Int,opacity:CGFloat) {
+            let art=SKSpriteNode(texture:materials[index%materials.count])
+            art.name="flagshipAuthoredReclamation"
+            art.position=CGPoint(x:x,y:y)
+            art.size=CGSize(width:width,height:height)
+            art.xScale=index.isMultiple(of:2) ? 1 : -1
+            art.zRotation=CGFloat(index%5-2)*0.12
+            art.alpha=opacity
+            art.zPosition = -16.5+CGFloat(index%3)*0.015
+            root.addChild(art)
+        }
+        // Compose broad, differently shaped connected banks. Source art's
+        // own irregular alpha controls every edge. Keep the center lane quiet.
+        let sideRows:[[CGFloat]]=[[0.02,0.16,0.36,0.62,0.87,1.02],
+                                  [-0.02,0.24,0.49,0.73,0.94,1.05]]
+        let base=min(238,max(132,b.width*0.53))
+        for side in 0..<2 {
+            let sign:CGFloat=side==0 ? 1 : -1
+            let edge=side==0 ? b.minX : b.maxX
+            for (i,t) in sideRows[side].enumerated() {
+                let index=side*11+i
+                let inset=b.width*[CGFloat(0.02),0.11,0.04,0.13,0.06,0.02][i]
+                let x=edge+sign*inset
+                let y=b.minY+b.height*t
+                let width=base*[CGFloat(1.00),0.90,1.08,0.86,1.05,1.10][i]
+                let opacity:CGFloat=displayWorld==3 ? 0.97 : displayWorld==2 ? 0.90 : 0.76
+                stamp(x:x,y:y,width:width,height:width*0.93,index:index,opacity:opacity)
+                // Smaller attached patch, with independently rotated grain
+                // and edge reach, creates an asymmetric transition.
+                stamp(x:x+sign*width*0.21,y:y+width*0.16,width:width*0.55,height:width*0.70,
+                      index:index+19,opacity:opacity*0.76)
+            }
+        }
+        // Tie every hazard to the surrounding material with real painted
+        // granularity. The liquid renderer stays above these flat layers.
+        for (i,patch) in patches.enumerated() {
+            let x=patch.frame.midX,y=patch.frame.midY
+            let edge=x<b.midX ? b.minX : b.maxX
+            let width=min(base,max(100,patch.frame.width*2.1))
+            stamp(x:(edge+x)*0.5,y:y,width:width,height:max(100,patch.frame.height*1.6),
+                  index:i+31,opacity:0.85)
+        }
+        #if DEBUG
+        print("[BUILD342 RECLAMATION] world=\(displayWorld) textures=\(materials.count) patches=\(root.children.filter{$0.name==\"flagshipAuthoredReclamation\"}.count)")
+        #endif
     }
 
     /// Small groups of low-profile material, not additional obstacles.
