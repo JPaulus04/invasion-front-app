@@ -4699,6 +4699,7 @@ final class OutpostScene: SKScene {
         art.name = name
         let scale = min(footprint.width/canvasCrop.width, footprint.height/canvasCrop.height)
         art.size = CGSize(width: canvasCrop.width*scale, height: canvasCrop.height*scale)
+        AuthoredEnvironmentRenderer.harmonizeProp(art, asset: asset)
         art.zPosition = 0.8
         // Contact profiles use the full source canvas. Convert its measured
         // 32px ground anchor into the cropped sprite's local coordinates.
