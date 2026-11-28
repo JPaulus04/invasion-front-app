@@ -44,6 +44,9 @@ enum AuthoredEnvironmentRenderer {
         sprite.size = size
         sprite.anchorPoint = CGPoint(x: 0.5, y: anchorY)
         sprite.position = position
+        // Integrate the authored silhouette with the local ambient light.
+        // Preserve source highlights and saturation; World 1 is unchanged.
+        harmonizeProp(sprite, asset: asset)
         // Low depth keeps combat actors and their cues readable.
         sprite.zPosition = 0.4 - (position.y-bounds.minY)/max(1, bounds.height)*0.3
         installBiomeFoundation(asset: asset, position: position, size: size,
@@ -51,6 +54,21 @@ enum AuthoredEnvironmentRenderer {
         installGroundContact(asset: asset, position: position, size: size,
                              zPosition: -0.3, in: root)
         root.addChild(sprite)
+    }
+
+    /// Match the environmental bounce light without repainting the sprite.
+    /// Keep emissive ice and toxic vegetation distinct from nearby stone.
+    static func harmonizeProp(_ sprite: SKSpriteNode, asset: String) {
+        if asset.hasPrefix("world2_") {
+            sprite.color = SKColor(red: 0.51, green: 0.57, blue: 0.32, alpha: 1)
+            sprite.colorBlendFactor = asset.contains("vegetation") ? 0.055 : 0.11
+        } else if asset.hasPrefix("world3_") {
+            sprite.color = SKColor(red: 0.64, green: 0.77, blue: 0.86, alpha: 1)
+            sprite.colorBlendFactor = asset.contains("crystal") || asset.contains("snowbank") ? 0.055 : 0.13
+        } else if asset.hasPrefix("world4_") {
+            sprite.color = SKColor(red: 0.57, green: 0.43, blue: 0.33, alpha: 1)
+            sprite.colorBlendFactor = asset.contains("pipe") ? 0.075 : 0.12
+        }
     }
 
     /// Link large authored landmarks to the surrounding ground with a
@@ -119,9 +137,19 @@ enum AuthoredEnvironmentRenderer {
         detail.name = "biomeFoundationDetail"
         detail.position = center
         detail.size = CGSize(width:width,height:height)
-        detail.alpha = 0.80
+        detail.alpha = 0.88
         detail.xScale = sign
         detail.zPosition = -12.5
+        harmonizeProp(detail, asset: companion)
+        // Ground the cropped companion using the same original 512px
+        // contact anchor as its uncropped source. It must not float beside
+        // the primary landmark or read as a disconnected decal.
+        let scale = width/crop.width
+        let contact = CGPoint(x: center.x + (256-crop.midX)*scale*sign,
+                              y: center.y + (32-crop.midY)*scale)
+        installGroundContact(asset: companion, position: contact,
+            size: CGSize(width: 512*scale, height: 512*scale),
+            zPosition: -12.7, in: root, mirrored: sign < 0, lowProfile: true)
         root.addChild(detail)
     }
 
@@ -349,6 +377,16 @@ enum AuthoredEnvironmentRenderer {
             root.addChild(node)
         }
 
+        // Soft directional ambient occlusion provides a consistent sense of
+        // volume on the large biome landmarks, while low-profile floor art
+        // retains its small contact footprint. This remains purely visual.
+        if (toxic || frost || iron) && !lowProfile && size.height >= 70 {
+            let castDepth: CGFloat = frost ? 0.32 : 0.28
+            layer("directional", color: tone, opacity: frost ? 0.16 : 0.22,
+                  x: center + 0.08, y: -0.055, width: span * 1.36,
+                  depth: castDepth, z: zPosition - 0.01)
+        }
+        
         // Follow sloped foundations with overlapping local penumbras rather
         // than drawing one detached horizontal strip below the full object.
         let contactYs = contacts.map { $0.y }
