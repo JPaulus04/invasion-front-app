@@ -6073,15 +6073,27 @@ final class OutpostScene: SKScene {
         let northLimit = (size.height-max(16,view?.safeAreaInsets.top ?? 0)-100-framing.offset.y)/framing.scale
         let northDepth = max(0,northLimit-bounds.maxY-4)
         for (index,sign) in [CGFloat(-1),CGFloat(1)].enumerated() {
-            let h = min(134,capWidth,southDepth)
-            if h >= 40 {
-                let x = bounds.midX+sign*(opening/2+h/2+6)
-                let asset = endCaps[(wave+index*2)%endCaps.count]
-                if add(asset,x:x,y:bounds.minY-h-3,h:h) {
-                    let small = max(28,min(58,h*0.50))
-                    let outerX = x+sign*(h/2+small/2-8)
+            // Foreground silhouettes can naturally continue beyond the
+            // bottom of the screen. Sizing them to the entire safe strip
+            // made the foreground look like a row of miniature props.
+            // Their complete frames remain outside the playable rectangle.
+            let preferred = min(164,capWidth+12,southDepth*1.55)
+            if southDepth >= 30, preferred >= 40 {
+                let foreground: [String]
+                switch displayWorld {
+                case 2: foreground = ["world2_prop_vegetation","world2_prop_boulder"]
+                case 3: foreground = ["world3_prop_ice_crystal","world3_prop_frozen_boulder"]
+                default: foreground = ["world4_prop_scrap_heap","world4_prop_broken_machine"]
+                }
+                let asset = foreground[(wave+index)%foreground.count]
+                for h in [preferred,preferred*0.82,min(134,capWidth,southDepth)] {
+                    let x = bounds.midX+sign*(opening/2+h/2+6)
+                    guard add(asset,x:x,y:bounds.minY-h-3,h:h,companion:true) else { continue }
+                    let small = max(28,min(64,h*0.48))
+                    let outerX = x+sign*(h/2+small/2-10)
                     _ = add(names[(wave+index+1)%names.count],
                             x:outerX,y:bounds.minY-small-5,h:small,companion:true)
+                    break
                 }
             }
             // Keep the existing north landmarks and fill the adjoining gap
@@ -6113,7 +6125,12 @@ final class OutpostScene: SKScene {
             let count = max(2, min(5, Int(ceil(bounds.height/135))))
             for index in 0..<count {
                 let seed = wave*31+side*13+index*19
-                let h = min(110, max(52,available*1.40)) * (0.88+CGFloat(seed%13)/50)
+                // A few larger silhouettes give the edge a hierarchy
+                // rather than equal-sized objects at every interval.
+                let dominant = (index+side+wave).isMultiple(of:3)
+                let base = dominant ? min(142,max(65,available*1.90))
+                                    : min(110,max(52,available*1.40))
+                let h = base * (0.88+CGFloat(seed%13)/50)
                 let gap = CGFloat(2+seed%6)
                 let x = side == 0 ? bounds.minX-h/2-gap : bounds.maxX+h/2+gap
                 let fraction = (CGFloat(index)+0.5)/CGFloat(count)
