@@ -4542,15 +4542,42 @@ final class OutpostScene: SKScene {
         let w=patch.frame.width, h=patch.frame.height
         let vertices=patch.outline.map{CGPoint(x:$0.x*w,y:$0.y*h)}
         guard vertices.count >= 3, w>4, h>4 else { return }
-        // Locate the actual long straight edge, not a guessed screen side.
-        guard let edge=vertices.indices.first(where:{ i in
-            let a=vertices[i], b=vertices[(i+1)%vertices.count]
-            return abs(a.x-b.x)<max(1,w*0.035) && abs(a.y-b.y)>h*0.48
-        }) else { return }
-        let a=vertices[edge], b=vertices[(edge+1)%vertices.count]
-        let edgeX=(a.x+b.x)/2
-        let sign:CGFloat=edgeX<0 ? 1 : -1
-        let bottom=min(a.y,b.y), top=max(a.y,b.y)
+        // Locate the two outer bank anchors and sample the actual polygon
+        // between them. The bank is no longer one long vertical segment;
+        // requiring that segment silently discarded the authored treatment.
+        let sign:CGFloat=patch.kind == .water ? 1 : -1
+        let outerX=vertices.map { $0.x*sign }.min() ?? 0
+        let anchors=vertices.filter { abs($0.x*sign-outerX)<max(0.2,w*0.008) }
+        guard let bottom=anchors.map({ $0.y }).min(),
+              let top=anchors.map({ $0.y }).max(),
+              top-bottom>h*0.48 else { return }
+        let edgeX=outerX*sign
+        // Find the outermost intersection with the true polygon at this
+        // height, including the new recessed bays. No second hit outline.
+        func bankX(_ t:CGFloat) -> CGFloat {
+            if t<=0 || t>=1 { return edgeX }
+            let y=bottom+(top-bottom)*t
+            var outer:CGFloat?
+            for i in vertices.indices {
+                let a=vertices[i], b=vertices[(i+1)%vertices.count]
+                guard abs(b.y-a.y)>0.0001,
+                      y>=min(a.y,b.y), y<=max(a.y,b.y) else { continue }
+                let x=a.x+(b.x-a.x)*(y-a.y)/(b.y-a.y)
+                let u=x*sign
+                outer=min(outer ?? u,u)
+            }
+            return (outer ?? outerX)*sign
+        }
+        // Include the actual contour vertices in the samples, not only
+        // uniform intervals, so the dry and wet layers follow each bay.
+        func bankSamples(_ count:Int) -> [CGFloat] {
+            var ts=(0...count).map { CGFloat($0)/CGFloat(count) }
+            ts.append(contentsOf:vertices.compactMap { point -> CGFloat? in
+                guard point.y>bottom, point.y<top else { return nil }
+                return (point.y-bottom)/(top-bottom)
+            })
+            return Array(Set(ts)).sorted()
+        }
         let span=min(w,h)
         let depth=min(15,max(4,span*0.24))
         let path=patch.outlinePath()
@@ -4581,19 +4608,16 @@ final class OutpostScene: SKScene {
                 // A scalloped wet shelf, tapering to the ends of the
                 // edge. Actual terrain detail is visible through it.
                 let shelf=CGMutablePath()
-                shelf.move(to:CGPoint(x:edgeX,y:bottom))
-                let steps=max(7,min(16,Int(ceil((top-bottom)/7))))
-                for i in 1...steps {
-                    let t=CGFloat(i)/CGFloat(steps)
-                    let prior=CGFloat(i-1)/CGFloat(steps)
+                let samples=bankSamples(max(12,min(28,Int(ceil((top-bottom)/4)))))
+                shelf.move(to:CGPoint(x:bankX(0),y:bottom))
+                for t in samples.dropFirst() {
+                    shelf.addLine(to:CGPoint(x:bankX(t),y:bottom+(top-bottom)*t))
+                }
+                for t in samples.reversed() {
                     let taper=sin(.pi*t)
                     let width=depth*(0.34+0.66*abs(sin(t*13.7+CGFloat(displayWorld))))*taper
-                    let controlY=bottom+(top-bottom)*(prior+t)/2
-                    let controlX=edgeX+sign*(width+depth*0.22*taper)
-                    shelf.addQuadCurve(to:CGPoint(x:edgeX+sign*width,y:bottom+(top-bottom)*t),
-                                       control:CGPoint(x:controlX,y:controlY))
+                    shelf.addLine(to:CGPoint(x:bankX(t)+sign*width,y:bottom+(top-bottom)*t))
                 }
-                shelf.addLine(to:CGPoint(x:edgeX,y:top))
                 shelf.closeSubpath()
                 // Show a moist, textured material transition inside the
                 // boundary. Never present any part as safe dry ground.
@@ -4625,7 +4649,7 @@ final class OutpostScene: SKScene {
                 for j in 0..<count {
                     let t=(CGFloat(j)+0.45)/CGFloat(count)
                     let taper=sin(.pi*t)
-                    let x=edgeX+sign*depth*(0.2+0.48*abs(sin(t*13.7+CGFloat(displayWorld))))*taper
+                    let x=bankX(t)+sign*depth*(0.2+0.48*abs(sin(t*13.7+CGFloat(displayWorld))))*taper
                     let y=bottom+(top-bottom)*t
                     guard let glint=CGGradient(colorsSpace:cs,
                         colors:[wet.withAlphaComponent(0.28).cgColor,wet.withAlphaComponent(0).cgColor] as CFArray,
@@ -4660,7 +4684,7 @@ final class OutpostScene: SKScene {
                 for j in 0..<count {
                     let t=(CGFloat(j)+0.5)/CGFloat(count)
                     let radius=pad*(0.45+0.38*abs(sin(t*19.4)))
-                    let x=edgeX-sign*radius*0.38
+                    let x=bankX(t)-sign*radius*0.38
                     let y=bottom+(top-bottom)*t
                     let tone=displayWorld==3 ? UIColor(red:0.72,green:0.81,blue:0.86,alpha:1)
                            : displayWorld==2 ? UIColor(red:0.38,green:0.37,blue:0.19,alpha:1)
@@ -4713,17 +4737,14 @@ final class OutpostScene: SKScene {
                 cg.clip(using:.evenOdd)
                 let segments=max(5,min(13,Int((top-bottom)/10)))
                 let rim=CGMutablePath()
-                rim.move(to:CGPoint(x:edgeX,y:bottom))
-                rim.addLine(to:CGPoint(x:edgeX,y:top))
-                for j in (0..<segments).reversed() {
-                    let t=CGFloat(j)/CGFloat(segments)
-                    let next=CGFloat(j+1)/CGFloat(segments)
-                    let tmid=(t+next)/2
-                    let width=reach*sin(.pi*tmid)*(0.48+0.52*abs(sin(tmid*14.7+CGFloat(displayWorld))))
-                    rim.addQuadCurve(to:CGPoint(x:edgeX-sign*reach*sin(.pi*t)*0.34,
-                                                y:bottom+(top-bottom)*t),
-                                     control:CGPoint(x:edgeX-sign*width,
-                                                     y:bottom+(top-bottom)*tmid))
+                let samples=bankSamples(segments*2)
+                rim.move(to:CGPoint(x:bankX(0),y:bottom))
+                for t in samples.dropFirst() {
+                    rim.addLine(to:CGPoint(x:bankX(t),y:bottom+(top-bottom)*t))
+                }
+                for t in samples.reversed() {
+                    let width=reach*sin(.pi*t)*(0.48+0.52*abs(sin(t*14.7+CGFloat(displayWorld))))
+                    rim.addLine(to:CGPoint(x:bankX(t)-sign*width,y:bottom+(top-bottom)*t))
                 }
                 rim.closeSubpath()
                 let shadow:UIColor
@@ -4759,9 +4780,10 @@ final class OutpostScene: SKScene {
                     let t=(CGFloat(j)+0.40)/CGFloat(segments)
                     let y=bottom+(top-bottom)*t
                     let length=reach*sin(.pi*t)*(0.30+0.20*abs(sin(t*23)))
-                    cg.move(to:CGPoint(x:edgeX-sign*length*0.20,y:y-1))
-                    cg.addQuadCurve(to:CGPoint(x:edgeX-sign*length,y:y+2.5),
-                                    control:CGPoint(x:edgeX-sign*length*0.64,y:y+0.8))
+                    let x=bankX(t)
+                    cg.move(to:CGPoint(x:x-sign*length*0.20,y:y-1))
+                    cg.addQuadCurve(to:CGPoint(x:x-sign*length,y:y+2.5),
+                                    control:CGPoint(x:x-sign*length*0.64,y:y+0.8))
                     cg.setLineWidth(0.9)
                     cg.setStrokeColor(shadow.withAlphaComponent(0.40).cgColor)
                     cg.strokePath()
@@ -4784,6 +4806,9 @@ final class OutpostScene: SKScene {
             rimNode.zPosition = -0.035
             node.addChild(rimNode)
         }
+        #if DEBUG
+        print("[BUILD342 SHORELINE] world=\(displayWorld) room=\(wave) vertices=\(vertices.count) bankTreatment=active")
+        #endif
     }
 
     private func rebuildTerrainHazards() {
