@@ -6131,23 +6131,29 @@ final class OutpostScene: SKScene {
         #endif
     }
 
-    /// Reuse the existing terrain pixels inside connected, feathered
-    /// material shoulders. One bounded texture; no extra asset files.
+    /// Room-scale material composition, not another uniform edge wash.
+    /// Broad overlapping reclaimed ground islands connect existing props
+    /// and pools. Their alpha masks are textured with the original art.
     private func installFlagshipTerrain(in root: SKNode, displayWorld: Int) {
         let b = roomBounds
         let pad: CGFloat = min(144,max(64,b.width*0.30))
         let canvas = b.insetBy(dx:-pad,dy:-pad)
         let w = b.width, h = b.height
-        let palette: (UIColor,UIColor)
+        let palette: (UIColor,UIColor,UIColor)
         switch displayWorld {
-        case 2: palette = (UIColor(red:0.37,green:0.39,blue:0.19,alpha:1),
-                           UIColor(red:0.26,green:0.20,blue:0.11,alpha:1))
-        case 3: palette = (UIColor(red:0.72,green:0.83,blue:0.90,alpha:1),
-                           UIColor(red:0.29,green:0.43,blue:0.54,alpha:1))
-        default: palette = (UIColor(red:0.49,green:0.32,blue:0.20,alpha:1),
-                            UIColor(red:0.24,green:0.24,blue:0.22,alpha:1))
+        case 2: palette = (UIColor(red:0.42,green:0.45,blue:0.17,alpha:1),
+                           UIColor(red:0.32,green:0.24,blue:0.12,alpha:1),
+                           UIColor(red:0.55,green:0.48,blue:0.25,alpha:1))
+        case 3: palette = (UIColor(red:0.78,green:0.86,blue:0.91,alpha:1),
+                           UIColor(red:0.26,green:0.38,blue:0.48,alpha:1),
+                           UIColor(red:0.64,green:0.77,blue:0.85,alpha:1))
+        default: palette = (UIColor(red:0.55,green:0.35,blue:0.21,alpha:1),
+                            UIColor(red:0.24,green:0.21,blue:0.18,alpha:1),
+                            UIColor(red:0.62,green:0.45,blue:0.30,alpha:1))
         }
         let material = worldOneTexture(named:"world\(displayWorld)_ground_2")?.cgImage()
+        // Do not use stale roomHazards: scenery is rebuilt before hazards.
+        let patches = TerrainHazards.patches(world:selectedWorld.id,room:wave,bounds:b)
         let format = UIGraphicsImageRendererFormat()
         format.opaque = false
         format.scale = min(1,1024/max(1,max(canvas.width,canvas.height)))
@@ -6155,51 +6161,84 @@ final class OutpostScene: SKScene {
             let cg = context.cgContext
             cg.translateBy(x:pad,y:canvas.height-pad)
             cg.scaleBy(x:1,y:-1)
+            let cs = CGColorSpaceCreateDeviceRGB()
+            var seed = UInt64(displayWorld*342+73)
+            func random() -> CGFloat {
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                return CGFloat((seed >> 32)%10000)/10000
+            }
+            // Elliptical lobes have fully feathered boundaries and preserve
+            // the painted floor beneath. Overlap them as irregular material
+            // islands rather than tracing a continuous uniform strip.
+            func lobe(_ color: UIColor,x:CGFloat,y:CGFloat,rx:CGFloat,ry:CGFloat,
+                      alpha:CGFloat,angle:CGFloat) {
+                guard let g = CGGradient(colorsSpace:cs,
+                    colors:[color.withAlphaComponent(alpha).cgColor,
+                            color.withAlphaComponent(alpha*0.77).cgColor,
+                            color.withAlphaComponent(alpha*0.28).cgColor,
+                            color.withAlphaComponent(0).cgColor] as CFArray,
+                    locations:[0,0.42,0.76,1]) else { return }
+                cg.saveGState()
+                cg.translateBy(x:x,y:y)
+                cg.rotate(by:angle)
+                cg.scaleBy(x:max(1,rx),y:max(1,ry))
+                cg.drawRadialGradient(g,startCenter:.zero,startRadius:0,
+                                      endCenter:.zero,endRadius:1,options:[])
+                cg.restoreGState()
+            }
             cg.beginTransparencyLayer(auxiliaryInfo:nil)
-            cg.setLineCap(.round)
-            cg.setLineJoin(.round)
-            let width = min(138,w*0.43)
+            let centers: [[CGFloat]] = [
+                [0.02,0.13,0.34,0.62,0.86,1.03],
+                [-0.03,0.24,0.47,0.72,0.92,1.06]
+            ]
             for side in 0..<2 {
                 let sign: CGFloat = side == 0 ? 1 : -1
-                let edge = side == 0 ? CGFloat(0) : w
-                let path = CGMutablePath()
-                path.move(to:CGPoint(x:edge-sign*18,y:-pad*0.55))
-                path.addCurve(to:CGPoint(x:edge+sign*w*0.09,y:h*0.27),
-                    control1:CGPoint(x:edge+sign*w*0.16,y:h*0.02),
-                    control2:CGPoint(x:edge-sign*w*0.04,y:h*0.16))
-                path.addCurve(to:CGPoint(x:edge+sign*w*0.035,y:h*0.65),
-                    control1:CGPoint(x:edge+sign*w*0.22,y:h*0.38),
-                    control2:CGPoint(x:edge-sign*w*0.07,y:h*0.56))
-                path.addCurve(to:CGPoint(x:edge-sign*16,y:h+pad*0.40),
-                    control1:CGPoint(x:edge+sign*w*0.18,y:h*0.80),
-                    control2:CGPoint(x:edge+sign*w*0.11,y:h*0.99))
-                for step in (1...12).reversed() {
-                    cg.addPath(path)
-                    cg.setLineWidth(width*CGFloat(step)/12)
-                    cg.setStrokeColor(palette.0.withAlphaComponent(displayWorld == 3 ? 0.062 : 0.075).cgColor)
-                    cg.strokePath()
-                }
-                // Crosswise end shoulders join the side run into a coherent
-                // composition, leaving the central entry and gate clear.
-                for end in [CGFloat(0),h] {
-                    let endPath = CGMutablePath()
-                    endPath.move(to:CGPoint(x:edge-sign*10,y:end))
-                    endPath.addQuadCurve(to:CGPoint(x:edge+sign*w*0.30,y:end+(end == 0 ? -1 : 1)*14),
-                                        control:CGPoint(x:edge+sign*w*0.16,y:end+(end == 0 ? 1 : -1)*22))
-                    for step in (1...9).reversed() {
-                        cg.addPath(endPath)
-                        cg.setLineWidth(width*0.68*CGFloat(step)/9)
-                        cg.setStrokeColor(palette.1.withAlphaComponent(0.055).cgColor)
-                        cg.strokePath()
+                let edge: CGFloat = side == 0 ? 0 : w
+                for (index,t) in centers[side].enumerated() {
+                    let reach = w*(0.06+random()*0.18)
+                    let x = edge+sign*reach
+                    let y = h*t
+                    let rx = w*(0.17+random()*0.10)
+                    let ry = h*(0.105+random()*0.045)
+                    lobe(palette.1,x:x-sign*rx*0.16,y:y-ry*0.08,
+                         rx:rx*1.10,ry:ry*1.10,alpha:0.46,angle:sign*0.22)
+                    lobe(palette.0,x:x,y:y,rx:rx,ry:ry,
+                         alpha:displayWorld == 3 ? 0.66 : 0.58,angle:sign*(random()-0.5)*0.65)
+                    for j in 0..<5 {
+                        let px = x+(random()-0.5)*rx*1.65
+                        let py = y+(random()-0.5)*ry*1.55
+                        lobe(j.isMultiple(of:2) ? palette.2 : palette.1,
+                             x:px,y:py,rx:rx*(0.18+random()*0.34),
+                             ry:ry*(0.15+random()*0.38),alpha:0.25+random()*0.18,
+                             angle:(random()-0.5)*0.9)
+                    }
+                    if index == 0 || index == centers[side].count-1 {
+                        lobe(palette.0,x:edge+sign*w*0.23,y:y,
+                             rx:w*0.20,ry:h*0.10,alpha:0.50,angle:0)
                     }
                 }
             }
-            // Existing painted terrain detail keeps the banks textured
-            // instead of flat color washes. Source-atop preserves the
-            // irregular feathered coverage and original floor underneath.
+            // The pool's straight bank is not the scene boundary: connect
+            // its dry surroundings into the nearest material island.
+            // No water or acid is painted outside the real hit polygon.
+            for patch in patches where patch.kind != .rubble {
+                let x = patch.frame.midX-b.minX, y = patch.frame.midY-b.minY
+                let left = x < w/2
+                let edge: CGFloat = left ? 0 : w
+                let rx = max(24,patch.frame.width*0.80)
+                let ry = max(24,patch.frame.height*0.73)
+                lobe(palette.1,x:x,y:y,rx:rx,ry:ry,alpha:0.62,angle:0)
+                lobe(palette.0,x:(edge+x)/2,y:y,
+                     rx:abs(edge-x)/2+rx*0.76,ry:ry*0.82,alpha:0.58,angle:0)
+                lobe(palette.2,x:x+(left ? -1 : 1)*rx*0.42,y:y+ry*0.32,
+                     rx:rx*0.64,ry:ry*0.40,alpha:0.42,angle:0.24)
+            }
+            // Blend the authentic painted stone/metal/ice detail into the
+            // colored ground. Keep the biome tint dominant rather than
+            // simply reprinting the original floor at high opacity.
             if let material {
                 cg.setBlendMode(.sourceAtop)
-                cg.setAlpha(0.42)
+                cg.setAlpha(0.23)
                 let cell = WorldOneEnvironmentPlan.cellSize
                 for row in -1...Int(ceil((h+pad)/cell)) {
                     for column in -1...Int(ceil((w+pad)/cell)) {
