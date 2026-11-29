@@ -781,7 +781,7 @@ enum DimensionalLiquidPreview {
     private static func dryBank(patch: TerrainHazards.Patch, shoreline: Shoreline,
                                 seed: Int) -> SKSpriteNode {
         let w = patch.frame.width, h = patch.frame.height
-        let pad = min(30, max(9,min(w,h)*0.30))
+        let pad = min(44, max(14,min(w,h)*0.44))
         let canvas = CGSize(width:w+2*pad,height:h+2*pad)
         let format = UIGraphicsImageRendererFormat()
         format.opaque = false
@@ -813,6 +813,11 @@ enum DimensionalLiquidPreview {
             // A broad, irregular dry substrate connects every shoreline
             // segment to the surrounding floor, including curved end caps.
             // This layer is decorative; the liquid hit polygon is unchanged.
+            let area = vertices.indices.reduce(CGFloat.zero) { sum, k in
+                let p = vertices[k], q = vertices[(k+1)%vertices.count]
+                return sum + p.x*q.y-q.x*p.y
+            }
+            let winding: CGFloat = area >= 0 ? 1 : -1
             for index in vertices.indices {
                 let a = vertices[index], b = vertices[(index+1)%vertices.count]
                 let dx = b.x-a.x, dy = b.y-a.y
@@ -862,19 +867,14 @@ enum DimensionalLiquidPreview {
                 // Follow every segment, including the ends, with an
                 // outward-facing irregular material shoulder. Derive the
                 // normal from polygon winding rather than the screen axis.
-                let area = vertices.indices.reduce(CGFloat.zero) { sum, k in
-                    let p = vertices[k], q = vertices[(k+1)%vertices.count]
-                    return sum + p.x*q.y-q.x*p.y
-                }
-                let winding: CGFloat = area >= 0 ? 1 : -1
                 let nx = winding*dy/length, ny = -winding*dx/length
                 let countBank = max(1,min(18,Int(ceil(length/max(3,pad*0.55)))))
                 for j in 0..<countBank {
                     let t = (CGFloat(j)+0.5)/CGFloat(countBank)
-                    let reach = pad*(0.42+random()*0.43)
-                    let point = CGPoint(x:a.x+dx*t+nx*reach*0.38,
-                                        y:a.y+dy*t+ny*reach*0.38)
-                    let tangent = max(length/CGFloat(countBank)*1.05,pad*0.38)
+                    let reach = pad*(0.52+random()*0.38)
+                    let point = CGPoint(x:a.x+dx*t+nx*reach*0.48,
+                                        y:a.y+dy*t+ny*reach*0.48)
+                    let tangent = max(length/CGFloat(countBank)*1.25,pad*0.48)
                     let color = (j+index).isMultiple(of:3) ? palette.1 : palette.0
                     let opacity: CGFloat = (j+index).isMultiple(of:3) ? 0.24 : 0.34
                     guard let gradient = CGGradient(colorsSpace:cs,
