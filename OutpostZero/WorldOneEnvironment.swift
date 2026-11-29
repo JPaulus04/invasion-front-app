@@ -333,6 +333,21 @@ enum AuthoredEnvironmentRenderer {
                     }
                 }
             }
+            // A broad exterior-only tonal falloff establishes foreground
+            // depth without darkening the combat floor or adding sprite nodes.
+            if let depthGradient = CGGradient(colorsSpace: cs,
+                colors: [palette.1.withAlphaComponent(0.38).cgColor,
+                         palette.1.withAlphaComponent(0.18).cgColor,
+                         palette.1.withAlphaComponent(0).cgColor] as CFArray,
+                locations: [0,0.48,1]) {
+                cg.saveGState()
+                cg.clip(to: CGRect(x:-padding,y:-padding,
+                                   width:canvas.width,height:padding))
+                cg.drawLinearGradient(depthGradient,
+                    start:CGPoint(x:0,y:-padding),end:CGPoint(x:0,y:0),
+                    options:[])
+                cg.restoreGState()
+            }
             // Continuous terrain beneath the new end-cap scenery. The
             // strongest material variation is beyond the playable border;
             // taper into the two corners without tinting the entry lane.
