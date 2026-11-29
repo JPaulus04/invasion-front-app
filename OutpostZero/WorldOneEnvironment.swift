@@ -968,6 +968,27 @@ enum DimensionalLiquidPreview {
                 softenLiquidContour(in:cg,patch:patch,shoreline:shoreline)
                 return
             }
+            // Authored acid receives submerged sediment and irregular
+            // depth pockets, not an evenly illuminated green floor decal.
+            if shoreline == .toxic {
+                for index in 0..<18 {
+                    let center = CGPoint(x:(random()-0.5)*w,y:(random()-0.5)*h)
+                    let radius = min(w,h)*(0.12+random()*0.24)
+                    let tint = index.isMultiple(of:3) ? high : low
+                    let opacity: CGFloat = index.isMultiple(of:3) ? 0.24 : 0.48
+                    guard let gradient = CGGradient(colorsSpace:cs,
+                        colors:[tint.withAlphaComponent(opacity).cgColor,
+                                tint.withAlphaComponent(0).cgColor] as CFArray,
+                        locations:[0,1]) else { continue }
+                    cg.saveGState()
+                    cg.translateBy(x:center.x,y:center.y)
+                    cg.rotate(by:(random()-0.5)*1.4)
+                    cg.scaleBy(x:1.5,y:0.65)
+                    cg.drawRadialGradient(gradient,startCenter:.zero,startRadius:0,
+                                          endCenter:.zero,endRadius:radius,options:[])
+                    cg.restoreGState()
+                }
+            }
             // Broad irregular caustics for the original liquid preview.
             for _ in 0..<22 {
                 let x = (random()-0.5)*w, y = (random()-0.5)*h
@@ -1070,7 +1091,7 @@ enum DimensionalLiquidPreview {
         let vertices = patch.outline.map { CGPoint(x:$0.x*w,y:$0.y*h) }
         guard vertices.count >= 3 else { return }
         let span = min(w,h)
-        let rounding = min(4.5,max(0.8,span*0.075))
+        let rounding = min(8,max(1.2,span*0.12))
         let signedArea = vertices.indices.reduce(CGFloat(0)) { sum,index in
             let a = vertices[index], b = vertices[(index+1)%vertices.count]
             return sum+a.x*b.y-b.x*a.y
@@ -1080,7 +1101,7 @@ enum DimensionalLiquidPreview {
             let dx = b.x-a.x, dy = b.y-a.y
             let distance = hypot(dx,dy)
             guard distance > 0.001 else { return a }
-            let fraction = min(0.28,rounding/distance)
+            let fraction = min(0.34,rounding/distance)
             return CGPoint(x:a.x+dx*fraction,y:a.y+dy*fraction)
         }
         let core = CGMutablePath()
@@ -1096,7 +1117,7 @@ enum DimensionalLiquidPreview {
             guard length > 0.001 else { continue }
             let normal = CGPoint(x:-dy/length*orientation,y:dx/length*orientation)
             // Long straight runs gain small rounded bays; the maximum
-            // deviation is less than five world points, independent of
+            // deviation is at most eight world points, independent of
             // viewport size. Short segments retain their original shape.
             let pieces = max(1,min(6,Int(ceil(length/max(8,rounding*4)))))
             for part in 0..<pieces {
