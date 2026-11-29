@@ -6186,6 +6186,9 @@ final class OutpostScene: SKScene {
                 }
             }
         }
+        // Rebuild connections after the complete visible perimeter is installed.
+        root.children.filter { $0.name == "biomeFoundationBridge" }.forEach { $0.removeFromParent() }
+        AuthoredEnvironmentRenderer.connectBiomeFoundations(bounds: bounds, in: root)
         #if DEBUG
         precondition(root.children.filter { $0.name == "biomeExteriorLandmark" }
             .allSatisfy { !bounds.intersects($0.calculateAccumulatedFrame()) },
