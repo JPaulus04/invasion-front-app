@@ -226,6 +226,35 @@ enum AuthoredEnvironmentRenderer {
                     }
                 }
             }
+            // Build a continuous, meandering material shelf before the
+            // individual deposits. Overlapping cross-sections create a
+            // shared foundation instead of isolated circular washes.
+            let shelfSteps = max(16, Int(ceil(bounds.height / 14)))
+            for side in [CGFloat(-1), CGFloat(1)] {
+                let phase = CGFloat((room * 13 + world * 7) % 31) * 0.21 + side
+                for index in 0...shelfSteps {
+                    let t = CGFloat(index) / CGFloat(shelfSteps)
+                    let swell = 0.72 + 0.20 * sin(t * 12 + phase) + 0.08 * cos(t * 23 - phase)
+                    let reach = min(bounds.width * 0.22, band * swell)
+                    let x = bounds.width / 2 + side * (bounds.width / 2 - reach * 0.30)
+                    let y = bounds.height * t
+                    for layer in 0..<2 {
+                        let color = layer == 0 ? palette.1 : palette.0
+                        let opacity: CGFloat = layer == 0 ? 0.13 : 0.16
+                        guard let gradient = CGGradient(colorsSpace: cs,
+                            colors: [color.withAlphaComponent(opacity).cgColor,
+                                     color.withAlphaComponent(opacity * 0.65).cgColor,
+                                     color.withAlphaComponent(0).cgColor] as CFArray,
+                            locations: [0, 0.48, 1]) else { continue }
+                        cg.saveGState()
+                        cg.translateBy(x: x + side * (layer == 0 ? -reach * 0.16 : reach * 0.12), y: y)
+                        cg.scaleBy(x: 1, y: 0.48)
+                        cg.drawRadialGradient(gradient, startCenter: .zero, startRadius: 0,
+                            endCenter: .zero, endRadius: max(12, reach), options: [])
+                        cg.restoreGState()
+                    }
+                }
+            }
             // Edge-connected banks, with irregular gaps and widths rather
             // than a uniform outline. Keep the middle combat lane subdued.
             for side in [CGFloat(-1), CGFloat(1)] {
