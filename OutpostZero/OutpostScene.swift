@@ -6151,6 +6151,18 @@ final class OutpostScene: SKScene {
                         break
                     }
                 }
+                // Recover crowded groups with a smaller silhouette rather
+                // than leaving a conspicuous empty stretch of perimeter.
+                if placedY == nil {
+                    let fallback = max(30,h*0.64)
+                    let fx = side == 0 ? bounds.minX-fallback/2-2 : bounds.maxX+fallback/2+2
+                    for shift in [CGFloat(0), -fallback*0.45, fallback*0.45] {
+                        if add(primary,x:fx,y:y+shift,h:fallback,companion:true) {
+                            break
+                        }
+                    }
+                    continue
+                }
                 guard let baseY = placedY else { continue }
                 let small = max(26,min(54,h*0.56))
                 let smallX = side == 0 ? bounds.minX-small/2-2 : bounds.maxX+small/2+2
