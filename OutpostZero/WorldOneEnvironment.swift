@@ -444,6 +444,19 @@ enum AuthoredEnvironmentRenderer {
             root.addChild(node)
         }
 
+        // Biome-specific substrate extends beyond the contact footprint.
+        // Keep the outer material diffuse and the core contact separate,
+        // so machinery and natural formations share the surrounding soil.
+        if (toxic || frost || iron) && !lowProfile && size.height >= 48 {
+            let spread: CGFloat = frost ? 1.85 : 1.65
+            layer("substrate", color: material, opacity: frost ? 0.24 : 0.28,
+                  x: center, y: -0.035, width: span * spread,
+                  depth: frost ? 0.36 : 0.30, z: zPosition - 0.03)
+            layer("substrateShoulder", color: material, opacity: 0.17,
+                  x: center + 0.16, y: -0.075, width: span * 1.10,
+                  depth: 0.24, z: zPosition - 0.02)
+        }
+
         // Soft directional ambient occlusion provides a consistent sense of
         // volume on the large biome landmarks, while low-profile floor art
         // retains its small contact footprint. This remains purely visual.
