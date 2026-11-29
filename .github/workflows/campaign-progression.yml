@@ -1,4 +1,4 @@
-name: Build 341 campaign corrections
+name: Campaign and Progression Review
 on:
   push:
     branches: [main]
@@ -10,10 +10,10 @@ on:
       - 'scripts/run_phase4_simulator.py'
       - 'scripts/verify_build341_bundle.py'
       - 'scripts/check_campaign341.py'
-      - '.github/workflows/build341-campaign.yml'
+      - '.github/workflows/campaign-progression.yml'
   workflow_dispatch:
 concurrency:
-  group: build341-campaign-${{ github.ref }}
+  group: campaign-progression-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   campaign:

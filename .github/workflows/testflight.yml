@@ -6,7 +6,6 @@ on:
       build_number:
         description: "Unique TestFlight build number"
         required: true
-        default: "338"
       verify_only:
         description: "Verify the signed archive and exported IPA without uploading"
         type: boolean
@@ -87,7 +86,7 @@ jobs:
                       if int(os.environ["RELEASE_BUILD_NUMBER"]) >= 341:
                           scoped = get("actions/runs?head_sha=" + sha + "&per_page=100")["workflow_runs"]
                           waiting = []
-                          for name in ("Build 341 campaign corrections", "World 2 iOS validation"):
+                          for name, required_job in (("Campaign and Progression Review", "campaign"), ("Environment Review", "world2")):
                               matching = [candidate for candidate in scoped if candidate["name"] == name
                                           and candidate["event"] == "push" and candidate["head_sha"] == sha]
                               if not matching:
@@ -98,6 +97,10 @@ jobs:
                                   waiting.append(name)
                               elif latest["conclusion"] != "success":
                                   sys.exit("Release blocked: " + name + " failed: " + latest["html_url"])
+                              else:
+                                  focused_jobs = get("actions/runs/" + str(latest["id"]) + "/jobs?per_page=100")["jobs"]
+                                  if not any(j["name"] == required_job and j["conclusion"] == "success" for j in focused_jobs):
+                                      sys.exit("Release blocked: required focused job missing/failed: " + required_job)
                           if waiting:
                               print("Awaiting release focused checks:", ", ".join(waiting), flush=True)
                               time.sleep(20)
