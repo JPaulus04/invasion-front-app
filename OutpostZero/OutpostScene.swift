@@ -5990,7 +5990,7 @@ final class OutpostScene: SKScene {
             let count = max(4,min(12,Int(ceil(b.height/90))))
             for index in 0..<count {
                 let seed = wave*97+side*31+index*19
-                let h = index.isMultiple(of: 3) ? CGFloat(112+seed%38) : CGFloat(62+seed%32)
+                let h = (index+side+wave).isMultiple(of: 3) ? CGFloat(128+seed%38) : CGFloat(68+seed%38)
                 let x = side == 0 ? b.minX-h/2-2 : b.maxX+h/2+2
                 let y = b.minY+b.height*(CGFloat(index)+0.5)/CGFloat(count)-h/2+CGFloat(seed%19-9)
                 var baseY: CGFloat? = nil
@@ -6005,7 +6005,7 @@ final class OutpostScene: SKScene {
                 guard let groupY = baseY else { continue }
                 // Smaller satellites break the uniform perimeter rhythm.
                 // The existing placement guard keeps every sprite outside combat.
-                let small = h * 0.48
+                let small = h * (0.34+CGFloat(seed%9)*0.025)
                 let satelliteX = side == 0 ? b.minX-small/2-3 : b.maxX+small/2+3
                 for offset in [h+3,-small-3,h*0.35] {
                     if place(x:satelliteX,y:groupY+offset,h:small,index:index*3+side+4,material:true) { break }
@@ -6017,8 +6017,11 @@ final class OutpostScene: SKScene {
                 let h = index.isMultiple(of: 3) ? CGFloat(118+seed%34) : CGFloat(68+seed%32)
                 let x = b.minX+b.width*(CGFloat(index)+0.5)/CGFloat(endCount)
                 guard abs(x-b.midX) >= h/2+42 else { continue }
-                let y = side == 0 ? b.minY-h-3 : b.maxY+3
-                place(x:x,y:y,h:h,index:index*2+side+1)
+                for scale in [CGFloat(1),0.78,0.58] {
+                    let height = h*scale
+                    let endY = side == 0 ? b.minY-height-3 : b.maxY+3
+                    if place(x:x,y:endY,h:height,index:index*2+side+1) { break }
+                }
             }
         }
         AuthoredEnvironmentRenderer.connectBiomeFoundations(bounds:b,in:root)
@@ -6087,6 +6090,7 @@ final class OutpostScene: SKScene {
         default: endCaps = ["world4_prop_rusted_tank","world4_prop_broken_machine",
                             "world4_prop_scrap_heap","world4_prop_pipe"]
         }
+        let bossArena = wave.isMultiple(of: 10)
         let opening: CGFloat = 52
         let capWidth = max(0,bounds.width/2-opening/2-4)
         let southDepth = max(0,bounds.minY-bottom-4)
@@ -6118,10 +6122,10 @@ final class OutpostScene: SKScene {
             }
             // Keep the existing north landmarks and fill the adjoining gap
             // with a distinct larger form; never cover HUD or portal space.
-            let nh = min(116,capWidth,northDepth)
+            let nh = min(bossArena ? 148 : 116,capWidth,northDepth)
             if nh >= 40 {
                 let x = bounds.midX+sign*(opening/2+nh/2+4)
-                let asset = endCaps[(wave+index*2+1)%endCaps.count]
+                let asset = endCaps[bossArena ? (wave/10+index*2)%endCaps.count : (wave+index*2+1)%endCaps.count]
                 for shift in [CGFloat(0), nh*0.23, nh*0.46] {
                     let y = bounds.maxY+4+shift
                     guard y+nh*0.48 <= northLimit else { continue }
