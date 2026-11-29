@@ -158,6 +158,46 @@ enum AuthoredEnvironmentRenderer {
         root.addChild(detail)
     }
 
+    /// Connect nearby authored material footprints along the same exterior
+    /// edge. Use a bounded number of low-profile sprites, never obstacles.
+    static func connectBiomeFoundations(bounds: CGRect, in root: SKNode) {
+        let details = root.children.compactMap { $0 as? SKSpriteNode }.filter {
+            $0.name == "biomeFoundationDetail"
+        }
+        func edge(_ p: CGPoint) -> Int {
+            if p.x < bounds.minX { return 0 }
+            if p.x > bounds.maxX { return 1 }
+            if p.y < bounds.minY { return 2 }
+            return 3
+        }
+        var installed = 0
+        for side in 0..<4 {
+            let group = details.filter { edge($0.position) == side }.sorted {
+                side < 2 ? $0.position.y < $1.position.y : $0.position.x < $1.position.x
+            }
+            for (a,b) in zip(group,group.dropFirst()) {
+                guard installed < 12, let art = a.texture else { continue }
+                let dx = b.position.x-a.position.x, dy = b.position.y-a.position.y
+                let distance = hypot(dx,dy)
+                let span = side < 2 ? (a.size.height+b.size.height)/2 : (a.size.width+b.size.width)/2
+                guard distance > span*0.85, distance < span*2.2 else { continue }
+                let bridge = SKSpriteNode(texture: art)
+                bridge.name = "biomeFoundationBridge"
+                bridge.size = CGSize(width: min(a.size.width,b.size.width)*0.85,
+                                     height: min(a.size.height,b.size.height)*0.85)
+                bridge.position = CGPoint(x:(a.position.x+b.position.x)/2,y:(a.position.y+b.position.y)/2)
+                bridge.color = a.color
+                bridge.colorBlendFactor = a.colorBlendFactor
+                bridge.alpha = 0.90
+                bridge.xScale = -a.xScale
+                bridge.zPosition = -12.6
+                guard !bounds.intersects(bridge.frame) else { continue }
+                root.addChild(bridge)
+                installed += 1
+            }
+        }
+    }
+
     /// Connected, feathered environmental beds are a presentation layer over
     /// the approved tiled art, not new terrain, obstacles, or hazard patches.
     /// One bounded raster per room; the original floor remains visible.
@@ -635,6 +675,7 @@ enum ToxicEnvironment {
                 position: prop.position, size: prop.size, anchorY: prop.anchorY,
                 bounds: plan.bounds, in: root, texture: texture)
         }
+        AuthoredEnvironmentRenderer.connectBiomeFoundations(bounds: plan.bounds, in: root)
         return root
     }
 
@@ -1250,6 +1291,7 @@ enum FrostEnvironment {
                 zPosition: -12.2, in: root, lowProfile: true)
             root.addChild(sprite)
         }
+        AuthoredEnvironmentRenderer.connectBiomeFoundations(bounds: plan.bounds, in: root)
         return root
     }
 }
@@ -1301,6 +1343,7 @@ enum IronEnvironment {
                 rotation: sprite.zRotation, mirrored: sprite.xScale < 0, lowProfile: true)
             root.addChild(sprite)
         }
+        AuthoredEnvironmentRenderer.connectBiomeFoundations(bounds: plan.bounds, in: root)
         return root
     }
 }
