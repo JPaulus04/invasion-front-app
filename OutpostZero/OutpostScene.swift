@@ -5987,22 +5987,31 @@ final class OutpostScene: SKScene {
         // Alternate substantial forms and low companions. Centered gaps
         // at the ends maintain visual access to entry/extraction lanes.
         for side in 0..<2 {
-            let count = max(3,min(10,Int(ceil(b.height/110))))
+            let count = max(4,min(12,Int(ceil(b.height/90))))
             for index in 0..<count {
                 let seed = wave*97+side*31+index*19
                 let h = index.isMultiple(of: 3) ? CGFloat(112+seed%38) : CGFloat(62+seed%32)
                 let x = side == 0 ? b.minX-h/2-2 : b.maxX+h/2+2
                 let y = b.minY+b.height*(CGFloat(index)+0.5)/CGFloat(count)-h/2+CGFloat(seed%19-9)
-                place(x:x,y:y,h:h,index:index*3+side)
+                var baseY: CGFloat? = nil
+                for shift in [CGFloat(0), -h*0.22, h*0.22] {
+                    if place(x:x,y:y+shift,h:h,index:index*3+side) { baseY = y+shift; break }
+                }
+                if baseY == nil {
+                    let fallback = h*0.65
+                    let fx = side == 0 ? b.minX-fallback/2-2 : b.maxX+fallback/2+2
+                    if place(x:fx,y:y,h:fallback,index:index*3+side) { baseY = y }
+                }
+                guard let groupY = baseY else { continue }
                 // Smaller satellites break the uniform perimeter rhythm.
                 // The existing placement guard keeps every sprite outside combat.
                 let small = h * 0.48
                 let satelliteX = side == 0 ? b.minX-small/2-3 : b.maxX+small/2+3
                 for offset in [h+3,-small-3,h*0.35] {
-                    if place(x:satelliteX,y:y+offset,h:small,index:index*3+side+4,material:true) { break }
+                    if place(x:satelliteX,y:groupY+offset,h:small,index:index*3+side+4,material:true) { break }
                 }
             }
-            let endCount = max(4,min(9,Int(ceil(b.width/105))))
+            let endCount = max(5,min(10,Int(ceil(b.width/90))))
             for index in 0..<endCount {
                 let seed = wave*53+side*23+index*17
                 let h = index.isMultiple(of: 3) ? CGFloat(118+seed%34) : CGFloat(68+seed%32)
