@@ -6171,6 +6171,14 @@ final class OutpostScene: SKScene {
                 for offset in offsets {
                     if add(companionName,x: smallX,y: baseY+offset,h: small,companion: true) { break }
                 }
+                // Anchor the group with a second low material silhouette
+                // on the opposite shoulder, using existing biome artwork.
+                let groundAsset = companions[0]
+                let groundSize = max(26,min(48,h*0.42))
+                let groundX = side == 0 ? bounds.minX-groundSize/2-1 : bounds.maxX+groundSize/2+1
+                for offset in offsets.reversed() {
+                    if add(groundAsset,x:groundX,y:baseY+offset,h:groundSize,companion:true) { break }
+                }
             }
         }
         #if DEBUG
