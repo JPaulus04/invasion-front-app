@@ -161,6 +161,7 @@ enum AuthoredEnvironmentRenderer {
     /// Connect nearby authored material footprints along the same exterior
     /// edge. Use a bounded number of low-profile sprites, never obstacles.
     static func connectBiomeFoundations(bounds: CGRect, in root: SKNode) {
+        root.children.filter { $0.name == "biomeFoundationBridge" }.forEach { $0.removeFromParent() }
         let details = root.children.compactMap { $0 as? SKSpriteNode }.filter {
             $0.name == "biomeFoundationDetail"
         }
@@ -183,8 +184,13 @@ enum AuthoredEnvironmentRenderer {
                 guard distance > span*0.85, distance < span*2.2 else { continue }
                 let bridge = SKSpriteNode(texture: art)
                 bridge.name = "biomeFoundationBridge"
-                bridge.size = CGSize(width: min(a.size.width,b.size.width)*0.85,
-                                     height: min(a.size.height,b.size.height)*0.85)
+                // Span the actual gap with overlapping shoulders rather than
+                // inserting another isolated, undersized material decal.
+                let crossWidth = min(a.size.width,b.size.width)
+                let crossHeight = min(a.size.height,b.size.height)
+                bridge.size = CGSize(
+                    width: side < 2 ? crossWidth*0.88 : max(crossWidth*0.85,abs(dx)*1.12),
+                    height: side < 2 ? max(crossHeight*0.85,abs(dy)*1.12) : crossHeight*0.88)
                 bridge.position = CGPoint(x:(a.position.x+b.position.x)/2,y:(a.position.y+b.position.y)/2)
                 bridge.color = a.color
                 bridge.colorBlendFactor = a.colorBlendFactor
