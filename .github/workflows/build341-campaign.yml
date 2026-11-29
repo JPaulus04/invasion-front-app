@@ -1,4 +1,4 @@
-name: Build 341 campaign corrections
+name: Campaign and Progression Review
 on:
   push:
     branches: [main]
@@ -13,7 +13,7 @@ on:
       - '.github/workflows/build341-campaign.yml'
   workflow_dispatch:
 concurrency:
-  group: build341-campaign-${{ github.ref }}
+  group: campaign-progression-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   campaign:
