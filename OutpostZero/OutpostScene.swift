@@ -5988,15 +5988,20 @@ final class OutpostScene: SKScene {
             let count = max(3,min(10,Int(ceil(b.height/110))))
             for index in 0..<count {
                 let seed = wave*97+side*31+index*19
-                let h = CGFloat(68+seed%35)
+                let h = index.isMultiple(of: 3) ? CGFloat(112+seed%38) : CGFloat(62+seed%32)
                 let x = side == 0 ? b.minX-h/2-2 : b.maxX+h/2+2
                 let y = b.minY+b.height*(CGFloat(index)+0.5)/CGFloat(count)-h/2+CGFloat(seed%19-9)
                 place(x:x,y:y,h:h,index:index*3+side)
+                // Smaller satellites break the uniform perimeter rhythm.
+                // The existing placement guard keeps every sprite outside combat.
+                let small = h * 0.48
+                let satelliteX = side == 0 ? b.minX-small/2-3 : b.maxX+small/2+3
+                place(x:satelliteX,y:y+h+3,h:small,index:index*3+side+4)
             }
             let endCount = max(4,min(9,Int(ceil(b.width/105))))
             for index in 0..<endCount {
                 let seed = wave*53+side*23+index*17
-                let h = CGFloat(74+seed%35)
+                let h = index.isMultiple(of: 3) ? CGFloat(118+seed%34) : CGFloat(68+seed%32)
                 let x = b.minX+b.width*(CGFloat(index)+0.5)/CGFloat(endCount)
                 guard abs(x-b.midX) >= h/2+42 else { continue }
                 let y = side == 0 ? b.minY-h-3 : b.maxY+3
