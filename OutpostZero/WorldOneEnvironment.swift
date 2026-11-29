@@ -115,21 +115,26 @@ enum AuthoredEnvironmentRenderer {
         }
         // Existing ankle-height art adds a material transition rather than
         // another tall prop. Use only selected landmarks to avoid patterns.
-        guard seed%3 != 0, let art = texture(companion) else { return }
-        let width = min(52,max(24,size.width*0.52))
+        guard let art = texture(companion) else { return }
+        let width = min(112,max(38,size.width*0.90))
         let height = width*crop.height/crop.width
         let direction: CGPoint
         if position.x < bounds.minX { direction = CGPoint(x:-1,y:0) }
         else if position.x > bounds.maxX { direction = CGPoint(x:1,y:0) }
         else if position.y < bounds.minY { direction = CGPoint(x:0,y:-1) }
         else { direction = CGPoint(x:0,y:1) }
-        let center = CGPoint(x:position.x+direction.x*width*0.45-direction.y*sign*width*0.56,
-                             y:position.y+direction.y*height*0.70+direction.x*sign*height*0.42)
+        let proposed = CGPoint(x:position.x+direction.x*width*0.22-direction.y*sign*width*0.28,
+                               y:position.y+direction.y*height*0.32+direction.x*sign*height*0.18)
+        // Fit the actual material footprint outside combat instead of
+        // rejecting foundations whose initial center is near the boundary.
+        let center = CGPoint(
+            x: direction.x < 0 ? min(proposed.x,bounds.minX-width/2-1) : direction.x > 0 ? max(proposed.x,bounds.maxX+width/2+1) : proposed.x,
+            y: direction.y < 0 ? min(proposed.y,bounds.minY-height/2-1) : direction.y > 0 ? max(proposed.y,bounds.maxY+height/2+1) : proposed.y)
         let frame = CGRect(x:center.x-width/2,y:center.y-height/2,width:width,height:height)
         guard !bounds.intersects(frame),
               !root.children.contains(where: {
                   $0.name == "biomeFoundationDetail" &&
-                  $0.calculateAccumulatedFrame().intersects(frame)
+                  $0.calculateAccumulatedFrame().insetBy(dx: width*0.22,dy: height*0.18).intersects(frame.insetBy(dx:width*0.22,dy:height*0.18))
               }) else { return }
         let trimmed = SKTexture(rect:crop.applying(CGAffineTransform(scaleX:1.0/512,y:1.0/512)),in:art)
         trimmed.filteringMode = .linear
@@ -137,7 +142,7 @@ enum AuthoredEnvironmentRenderer {
         detail.name = "biomeFoundationDetail"
         detail.position = center
         detail.size = CGSize(width:width,height:height)
-        detail.alpha = 0.88
+        detail.alpha = 0.96
         detail.xScale = sign
         detail.zPosition = -12.5
         harmonizeProp(detail, asset: companion)
