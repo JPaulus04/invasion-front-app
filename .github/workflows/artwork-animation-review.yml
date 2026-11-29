@@ -6,13 +6,13 @@ on:
         description: Select focused review
         type: choice
         default: animation
-        options: [enemies, environment, animation]
+        options: [enemies, environment, animation, all]
 concurrency:
   group: artwork-review-${{ github.ref }}-${{ inputs.review }}
   cancel-in-progress: true
 jobs:
   world-one-smoke:
-    if: inputs.review == 'enemies'
+    if: (inputs.review == 'enemies' || inputs.review == 'all') || inputs.review == 'environment' || inputs.review == 'all'
     runs-on: macos-15-intel
     timeout-minutes: 35
     steps:
@@ -109,10 +109,10 @@ jobs:
           PY
           python3 scripts/validate_simulator_screenshots.py screenshots/*.png
       - name: Capture continuous enemy states in the live game scene
-        if: github.event_name == 'workflow_dispatch' && inputs.review == 'enemies'
+        if: github.event_name == 'workflow_dispatch' && (inputs.review == 'enemies' || inputs.review == 'all')
         run: python3 scripts/run_build337_enemy_review.py
       - name: Upload enemy sequence and diagnostics
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.review == 'enemies'
+        if: always() && github.event_name == 'workflow_dispatch' && (inputs.review == 'enemies' || inputs.review == 'all')
         uses: actions/upload-artifact@v4
         with:
           name: build337-enemy-review
@@ -133,7 +133,7 @@ jobs:
           retention-days: 7
 
   world-one-art:
-    if: inputs.review == 'environment'
+    if: inputs.review == 'environment' || inputs.review == 'all'
     # Match successful main presentation/gameplay run 43768308294.
     runs-on: macos-15
     timeout-minutes: 35
@@ -200,7 +200,7 @@ jobs:
           retention-days: 14
 
   animation:
-    if: inputs.review == 'animation'
+    if: inputs.review == 'animation' || inputs.review == 'all'
     runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
