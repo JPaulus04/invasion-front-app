@@ -5971,16 +5971,18 @@ final class OutpostScene: SKScene {
             $0.name?.hasPrefix("unifiedScenery_") == true
         }.map { $0.calculateAccumulatedFrame() }
         let anchor: CGFloat = 32.0/512.0
-        func place(x: CGFloat,y: CGFloat,h: CGFloat,index: Int) {
+        @discardableResult
+        func place(x: CGFloat,y: CGFloat,h: CGFloat,index: Int, material: Bool = false) -> Bool {
             let frame = CGRect(x:x-h/2,y:y,width:h,height:h)
             guard !b.intersects(frame),
-                  !occupied.contains(where: { $0.intersects(frame.insetBy(dx:2,dy:2)) }) else { return }
-            AuthoredEnvironmentRenderer.installGroundedProp(asset:names[(wave+index)%names.count],
+                  !occupied.contains(where: { $0.intersects(frame.insetBy(dx:2,dy:2)) }) else { return false }
+            AuthoredEnvironmentRenderer.installGroundedProp(asset:material ? names[names.count-1] : names[(wave+index)%names.count],
                 position:CGPoint(x:x,y:y+h*anchor),size:CGSize(width:h,height:h),
                 anchorY:anchor,bounds:b,in:root,
                 texture:{ [weak self] in self?.worldOneTexture(named:$0) })
             root.children.last?.name = "biomeExteriorLandmark"
             occupied.append(frame)
+            return true
         }
         // Alternate substantial forms and low companions. Centered gaps
         // at the ends maintain visual access to entry/extraction lanes.
@@ -5996,7 +5998,9 @@ final class OutpostScene: SKScene {
                 // The existing placement guard keeps every sprite outside combat.
                 let small = h * 0.48
                 let satelliteX = side == 0 ? b.minX-small/2-3 : b.maxX+small/2+3
-                place(x:satelliteX,y:y+h+3,h:small,index:index*3+side+4)
+                for offset in [h+3,-small-3,h*0.35] {
+                    if place(x:satelliteX,y:y+offset,h:small,index:index*3+side+4,material:true) { break }
+                }
             }
             let endCount = max(4,min(9,Int(ceil(b.width/105))))
             for index in 0..<endCount {
@@ -6008,6 +6012,7 @@ final class OutpostScene: SKScene {
                 place(x:x,y:y,h:h,index:index*2+side+1)
             }
         }
+        AuthoredEnvironmentRenderer.connectBiomeFoundations(bounds:b,in:root)
         #if DEBUG
         precondition(root.children.filter { $0.name == "biomeExteriorLandmark" }
             .allSatisfy { !b.intersects($0.calculateAccumulatedFrame()) },
