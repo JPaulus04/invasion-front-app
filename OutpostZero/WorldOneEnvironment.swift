@@ -729,7 +729,7 @@ enum DimensionalLiquidPreview {
     private static func dryBank(patch: TerrainHazards.Patch, shoreline: Shoreline,
                                 seed: Int) -> SKSpriteNode {
         let w = patch.frame.width, h = patch.frame.height
-        let pad = min(16, max(5,min(w,h)*0.18))
+        let pad = min(30, max(9,min(w,h)*0.30))
         let canvas = CGSize(width:w+2*pad,height:h+2*pad)
         let format = UIGraphicsImageRendererFormat()
         format.opaque = false
@@ -758,6 +758,35 @@ enum DimensionalLiquidPreview {
                 return CGFloat((state >> 32) % 10000)/10000
             }
             let vertices = patch.outline.map { CGPoint(x:$0.x*w,y:$0.y*h) }
+            // A broad, irregular dry substrate connects every shoreline
+            // segment to the surrounding floor, including curved end caps.
+            // This layer is decorative; the liquid hit polygon is unchanged.
+            for index in vertices.indices {
+                let a = vertices[index], b = vertices[(index+1)%vertices.count]
+                let dx = b.x-a.x, dy = b.y-a.y
+                let length = hypot(dx,dy)
+                guard length > 0.01 else { continue }
+                let steps = max(2, Int(ceil(length/max(3,pad*0.32))))
+                for j in 0..<steps {
+                    let t = (CGFloat(j)+0.5)/CGFloat(steps)
+                    let center = CGPoint(x:a.x+dx*t,y:a.y+dy*t)
+                    let radius = pad*(0.58+random()*0.32)
+                    let color = j.isMultiple(of:3) ? palette.1 : palette.0
+                    let opacity: CGFloat = j.isMultiple(of:3) ? 0.16 : 0.24
+                    guard let gradient = CGGradient(colorsSpace:cs,
+                        colors:[color.withAlphaComponent(opacity).cgColor,
+                                color.withAlphaComponent(opacity*0.55).cgColor,
+                                color.withAlphaComponent(0).cgColor] as CFArray,
+                        locations:[0,0.40,1]) else { continue }
+                    cg.saveGState()
+                    cg.translateBy(x:center.x,y:center.y)
+                    cg.rotate(by:atan2(dy,dx))
+                    cg.scaleBy(x:1.05,y:0.85)
+                    cg.drawRadialGradient(gradient,startCenter:.zero,startRadius:0,
+                                          endCenter:.zero,endRadius:radius,options:[])
+                    cg.restoreGState()
+                }
+            }
             for index in vertices.indices {
                 let a = vertices[index], b = vertices[(index+1)%vertices.count]
                 let dx = b.x-a.x, dy = b.y-a.y
