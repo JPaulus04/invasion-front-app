@@ -853,28 +853,33 @@ enum DimensionalLiquidPreview {
                     cg.drawRadialGradient(gradient,startCenter:center,startRadius:0,
                                           endCenter:center,endRadius:radius,options:[])
                 }
-                // The dry side of the long edge should read as a connected
-                // cut bank, not a row of isolated stones. Build overlapping
-                // tapered material deposits with an irregular outer edge.
-                let straightSide = abs(dx) < max(1,w*0.035) && length > h*0.48
-                guard straightSide else { continue }
-                let sign: CGFloat = (a.x+b.x)/2 >= 0 ? 1 : -1
-                let countBank = max(4,min(18,Int(ceil(length/max(3,pad*0.42)))))
+                // Follow every segment, including the ends, with an
+                // outward-facing irregular material shoulder. Derive the
+                // normal from polygon winding rather than the screen axis.
+                let area = vertices.indices.reduce(CGFloat.zero) { sum, k in
+                    let p = vertices[k], q = vertices[(k+1)%vertices.count]
+                    return sum + p.x*q.y-q.x*p.y
+                }
+                let winding: CGFloat = area >= 0 ? 1 : -1
+                let nx = winding*dy/length, ny = -winding*dx/length
+                let countBank = max(1,min(18,Int(ceil(length/max(3,pad*0.55)))))
                 for j in 0..<countBank {
                     let t = (CGFloat(j)+0.5)/CGFloat(countBank)
-                    let point = CGPoint(x:a.x+dx*t,y:a.y+dy*t)
-                    let width = pad*(0.50+random()*0.36)
-                    let height = max(length/CGFloat(countBank)*1.65,pad*0.55)
-                    let color = j.isMultiple(of:3) ? palette.1 : palette.0
-                    let opacity: CGFloat = j.isMultiple(of:3) ? 0.32 : 0.48
+                    let reach = pad*(0.42+random()*0.43)
+                    let point = CGPoint(x:a.x+dx*t+nx*reach*0.38,
+                                        y:a.y+dy*t+ny*reach*0.38)
+                    let tangent = max(length/CGFloat(countBank)*1.05,pad*0.38)
+                    let color = (j+index).isMultiple(of:3) ? palette.1 : palette.0
+                    let opacity: CGFloat = (j+index).isMultiple(of:3) ? 0.24 : 0.34
                     guard let gradient = CGGradient(colorsSpace:cs,
                         colors:[color.withAlphaComponent(opacity).cgColor,
-                                color.withAlphaComponent(opacity*0.70).cgColor,
+                                color.withAlphaComponent(opacity*0.52).cgColor,
                                 color.withAlphaComponent(0).cgColor] as CFArray,
-                        locations:[0,0.40,1]) else { continue }
+                        locations:[0,0.38,1]) else { continue }
                     cg.saveGState()
-                    cg.translateBy(x:point.x+sign*width*0.30,y:point.y)
-                    cg.scaleBy(x:width,y:height)
+                    cg.translateBy(x:point.x,y:point.y)
+                    cg.rotate(by:atan2(dy,dx))
+                    cg.scaleBy(x:tangent,y:reach)
                     cg.drawRadialGradient(gradient,startCenter:.zero,startRadius:0,
                                           endCenter:.zero,endRadius:1,options:[])
                     cg.restoreGState()
