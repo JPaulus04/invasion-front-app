@@ -1,4 +1,4 @@
-name: Phase 4 Gameplay Validation
+name: Gameplay Validation
 on:
   workflow_call:
 jobs:

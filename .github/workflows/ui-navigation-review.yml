@@ -1,5 +1,13 @@
 name: UI and Navigation Review
 on:
+  pull_request:
+    paths:
+      - 'OutpostZero/Assets.xcassets/OutpostLogo.imageset/**'
+      - 'OutpostZero/Assets.xcassets/AppIcon.appiconset/**'
+      - 'OutpostZero/LaunchScreen.storyboard'
+      - 'OutpostZero/GameView.swift'
+      - 'scripts/check_branding.py'
+      - '.github/workflows/ui-navigation-review.yml'
   workflow_dispatch:
     inputs:
       review:
@@ -12,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   branding:
-    if: inputs.review == 'branding' || inputs.review == 'all'
+    if: github.event_name == 'pull_request' || inputs.review == 'branding' || inputs.review == 'all'
     runs-on: macos-15
     timeout-minutes: 30
     strategy:
@@ -51,7 +59,7 @@ jobs:
             branding-review/
 
   simulator-smoke:
-    if: inputs.review == 'simulator-smoke'
+    if: inputs.review == 'simulator-smoke' || inputs.review == 'all'
     runs-on: macos-26-intel
     timeout-minutes: 12
     steps:

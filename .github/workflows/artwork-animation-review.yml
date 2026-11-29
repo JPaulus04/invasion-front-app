@@ -6,13 +6,13 @@ on:
         description: Select focused review
         type: choice
         default: animation
-        options: [enemies, environment, animation, all]
+        options: [enemies, environment, animation, fixtures, all]
 concurrency:
   group: artwork-review-${{ github.ref }}-${{ inputs.review }}
   cancel-in-progress: true
 jobs:
   world-one-smoke:
-    if: (inputs.review == 'enemies' || inputs.review == 'all') || inputs.review == 'environment' || inputs.review == 'all'
+    if: inputs.review == 'enemies' || inputs.review == 'environment' || inputs.review == 'all'
     runs-on: macos-15-intel
     timeout-minutes: 35
     steps:
@@ -43,7 +43,7 @@ jobs:
           set -euo pipefail
           xcodebuild -project OutpostZero.xcodeproj -scheme OutpostZero -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build > smoke-build.log 2>&1 || { tail -100 smoke-build.log; exit 1; }
       - name: Launch World 1 and capture five review frames
-        if: ((github.event_name == 'workflow_dispatch' && inputs.review == 'environment') || contains(github.event.head_commit.message, '[visual-review]'))
+        if: ((github.event_name == 'workflow_dispatch' && (inputs.review == 'environment' || inputs.review == 'all')) || contains(github.event.head_commit.message, '[visual-review]'))
         run: |
           set -euo pipefail
           mkdir -p screenshots diagnostics
@@ -121,7 +121,7 @@ jobs:
             smoke-build.log
           retention-days: 7
       - name: Upload smoke screenshot and diagnostics
-        if: always() && ((github.event_name == 'workflow_dispatch' && inputs.review == 'environment') || contains(github.event.head_commit.message, '[visual-review]'))
+        if: always() && ((github.event_name == 'workflow_dispatch' && (inputs.review == 'environment' || inputs.review == 'all')) || contains(github.event.head_commit.message, '[visual-review]'))
         uses: actions/upload-artifact@v4
         with:
           name: build337-simulator-smoke
@@ -133,7 +133,7 @@ jobs:
           retention-days: 7
 
   world-one-art:
-    if: inputs.review == 'environment' || inputs.review == 'all'
+    if: inputs.review == 'environment' || inputs.review == 'fixtures' || inputs.review == 'all'
     # Match successful main presentation/gameplay run 43768308294.
     runs-on: macos-15
     timeout-minutes: 35
@@ -181,13 +181,13 @@ jobs:
       - name: Verify actual app-bundle resources
         run: python3 scripts/verify_build338_bundle.py
       - name: Record live environment tour
-        if: (github.event_name == 'workflow_dispatch' && inputs.review == 'environment') || (github.event_name == 'push' && contains(github.event.head_commit.message, '[polish-review]'))
+        if: (github.event_name == 'workflow_dispatch' && (inputs.review == 'environment' || inputs.review == 'all')) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[polish-review]'))
         run: |
           set -euo pipefail
           python3 scripts/run_build338_review.py
           swift scripts/extract_build338_frames.swift
       - name: Validate corrected legacy simulator fixtures
-        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[fixture-review]')
+        if: inputs.review == 'fixtures' || inputs.review == 'all'
         run: python3 scripts/run_build338_review.py --fixtures
       - uses: actions/upload-artifact@v4
         if: always()

@@ -1,5 +1,19 @@
 name: Environment Review
 on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - 'OutpostZero/ArtAssets/world[234]_*.png'
+      - 'OutpostZero/OutpostScene.swift'
+      - 'OutpostZero/WorldOneEnvironment*.swift'
+      - 'OutpostZero/WorldShowcase.swift'
+      - 'OutpostZero/TerrainHazards.swift'
+      - 'assets/enemies/world2/**'
+      - 'scripts/check_world2_simulator.py'
+      - 'scripts/check_build342_*.py'
+      - 'scripts/validate_toxic_environment.py'
+      - '.github/workflows/environment-review.yml'
   workflow_dispatch:
     inputs:
       world:
@@ -12,7 +26,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   world2:
-    if: inputs.world == 'toxic' || inputs.world == 'all'
+    if: github.event_name != 'workflow_dispatch' || inputs.world == 'toxic' || inputs.world == 'all'
     runs-on: macos-15
     timeout-minutes: 30
     env:
@@ -46,7 +60,7 @@ jobs:
             world2-review/
 
   frost-asset-preflight:
-    if: inputs.world == 'frost' || inputs.world == 'all'
+    if: github.event_name == 'pull_request' || inputs.world == 'frost' || inputs.world == 'all'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -108,7 +122,7 @@ jobs:
             build342-frost-review/
 
   iron-asset-preflight:
-    if: inputs.world == 'iron' || inputs.world == 'all'
+    if: github.event_name == 'pull_request' || inputs.world == 'iron' || inputs.world == 'all'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -170,7 +184,7 @@ jobs:
             build342-iron-review/
 
   hazard-preview:
-    if: inputs.world == 'hazards' || inputs.world == 'all'
+    if: github.event_name == 'pull_request' || inputs.world == 'hazards' || inputs.world == 'all'
     runs-on: macos-15
     timeout-minutes: 30
     env:

@@ -10,7 +10,7 @@ on:
       - 'scripts/run_phase4_simulator.py'
       - 'scripts/verify_build341_bundle.py'
       - 'scripts/check_campaign341.py'
-      - '.github/workflows/build341-campaign.yml'
+      - '.github/workflows/campaign-progression.yml'
   workflow_dispatch:
 concurrency:
   group: campaign-progression-${{ github.ref }}
