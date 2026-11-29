@@ -58,7 +58,20 @@ def capture_visible_frame(device, output, fixture):
     result = output / f"{fixture}.png"
     for attempt in range(1, 5):
         probe = rejected / f"{fixture}-{attempt}.png"
-        command("xcrun", "simctl", "io", device, "screenshot", str(probe), timeout=35)
+        started = time.monotonic()
+        try:
+            command("xcrun", "simctl", "io", device, "screenshot", str(probe), timeout=35)
+        except subprocess.TimeoutExpired:
+            print(f"{fixture}: screenshot attempt {attempt} timed out after "
+                  f"{time.monotonic()-started:.1f}s", flush=True)
+            if attempt == 4:
+                raise
+            # Retry only the capture of the same running process.
+            # Never relaunch or bypass the existing frame assertions.
+            time.sleep(2)
+            continue
+        print(f"{fixture}: screenshot attempt {attempt} completed in "
+              f"{time.monotonic()-started:.1f}s", flush=True)
         with Image.open(probe) as image:
             colors = image.convert("RGB").resize((120, 200)).getcolors(24000)
             if image.height > image.width and colors and len(colors) > 200:
