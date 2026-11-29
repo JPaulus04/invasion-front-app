@@ -6155,7 +6155,7 @@ final class OutpostScene: SKScene {
                 let x = side == 0 ? bounds.minX-h/2-gap : bounds.maxX+h/2+gap
                 let fraction = (CGFloat(index)+0.5)/CGFloat(count)
                 let y = bounds.minY+bounds.height*fraction-h/2+CGFloat(seed%35-17)
-                let primary = names[(wave+side+index*3)%names.count]
+                let primary = names[(wave+side+index*3+seed/17)%names.count]
                 // Existing offscreen authored props may occupy the first
                 // position. Try a short stagger before omitting the group.
                 var placedY: CGFloat? = nil
@@ -6180,15 +6180,15 @@ final class OutpostScene: SKScene {
                 guard let baseY = placedY else { continue }
                 let small = max(26,min(54,h*0.56))
                 let smallX = side == 0 ? bounds.minX-small/2-2 : bounds.maxX+small/2+2
-                let companionName = companions[(seed+index)%companions.count]
+                let companionName = companions[(seed/7+index+side)%companions.count]
                 let offsets: [CGFloat] = seed.isMultiple(of: 2) ? [h-6,-small+6] : [-small+6,h-6]
                 for offset in offsets {
                     if add(companionName,x: smallX,y: baseY+offset,h: small,companion: true) { break }
                 }
                 // Anchor the group with a second low material silhouette
                 // on the opposite shoulder, using existing biome artwork.
-                let groundAsset = companions[0]
-                let groundSize = max(26,min(48,h*0.42))
+                let groundAsset = companions[(seed/11+side)%companions.count]
+                let groundSize = max(26,min(58,h*(0.34+CGFloat(seed%7)*0.035)))
                 let groundX = side == 0 ? bounds.minX-groundSize/2-1 : bounds.maxX+groundSize/2+1
                 for offset in offsets.reversed() {
                     if add(groundAsset,x:groundX,y:baseY+offset,h:groundSize,companion:true) { break }
