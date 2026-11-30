@@ -256,12 +256,12 @@ enum AuthoredEnvironmentRenderer {
         format.opaque = false
         format.scale = min(1, 768/max(1,max(canvas.width,canvas.height)))
         let art = UIImage(cgImage: material.cgImage())
-        let image = UIGraphicsImageRenderer(size: canvas.size, format: format).image { context in
+        let mask = UIGraphicsImageRenderer(size: canvas.size, format: format).image { context in
             let cg = context.cgContext
             let cs = CGColorSpaceCreateDeviceRGB()
             guard let fade = CGGradient(colorsSpace: cs,
-                colors: [UIColor.white.withAlphaComponent(0.48).cgColor,
-                         UIColor.white.withAlphaComponent(0.25).cgColor,
+                colors: [UIColor.white.withAlphaComponent(0.78).cgColor,
+                         UIColor.white.withAlphaComponent(0.42).cgColor,
                          UIColor.clear.cgColor] as CFArray,
                 locations: [0,0.55,1]) else { return }
             // Build a single feathered mask along actual landmark runs.
@@ -282,7 +282,7 @@ enum AuthoredEnvironmentRenderer {
                     side < 2 ? $0.position.y < $1.position.y : $0.position.x < $1.position.x
                 }
                 for prop in group {
-                    stamp(prop.position,min(92,max(38,prop.size.width*0.65)))
+                    stamp(prop.position,min(120,max(52,prop.size.width*0.85)))
                 }
                 for (a,b) in zip(group,group.dropFirst()) {
                     let dx = b.position.x-a.position.x, dy = b.position.y-a.position.y
@@ -291,23 +291,29 @@ enum AuthoredEnvironmentRenderer {
                     let steps = max(1,Int(ceil(distance/24)))
                     for i in 0...steps {
                         let t = CGFloat(i)/CGFloat(steps)
-                        stamp(CGPoint(x:a.position.x+dx*t,y:a.position.y+dy*t),42)
+                        stamp(CGPoint(x:a.position.x+dx*t,y:a.position.y+dy*t),58)
                     }
                 }
             }
-            // Existing biome ground art supplies texture through the mask.
+        }
+        // Composite the complete textured surface before applying the mask once.
+        // Per-tile sourceIn operations can discard previously drawn mask pixels.
+        let image = UIGraphicsImageRenderer(size: canvas.size, format: format).image { context in
             let tile: CGFloat = 128
             for y in stride(from: CGFloat(0), to: canvas.height, by: tile) {
                 for x in stride(from: CGFloat(0), to: canvas.width, by: tile) {
-                    art.draw(in: CGRect(x:x,y:y,width:tile,height:tile),blendMode:.sourceIn,alpha:1)
+                    art.draw(in: CGRect(x:x,y:y,width:tile,height:tile))
                 }
             }
+            UIColor.black.withAlphaComponent(0.22).setFill()
+            context.fill(CGRect(origin:.zero,size:canvas.size))
+            mask.draw(in: CGRect(origin:.zero,size:canvas.size),blendMode:.destinationIn,alpha:1)
         }
         let bank = SKSpriteNode(texture: SKTexture(image:image))
         bank.name = "continuousBiomeMaterialBank"
         bank.size = canvas.size
         bank.position = CGPoint(x:canvas.midX,y:canvas.midY)
-        bank.zPosition = -17.1
+        bank.zPosition = -16.95
         root.addChild(bank)
     }
 
