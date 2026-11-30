@@ -22,13 +22,13 @@ on:
         description: Select world or hazard review
         type: choice
         default: toxic
-        options: [toxic, frost, iron, hazards, all]
+        options: [pilot, toxic, frost, iron, hazards, all]
 concurrency:
   group: environment-review-${{ github.ref }}-${{ inputs.world }}
   cancel-in-progress: true
 jobs:
   authored-pilot-source:
-    if: github.event_name != 'workflow_dispatch' || inputs.world == 'toxic' || inputs.world == 'all'
+    if: github.event_name != 'workflow_dispatch' || inputs.world == 'pilot' || inputs.world == 'toxic' || inputs.world == 'all'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -62,6 +62,47 @@ jobs:
         with:
           name: authored-pilot-source
           path: authored-pilot-source.jpg
+  authored-pilot:
+    needs: authored-pilot-source
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Debug simulator app
+        run: |
+          set -eo pipefail
+          brew install xcodegen
+          python3 -m pip install --break-system-packages 'Pillow>=11'
+          python3 scripts/generate_icon.py
+          xcodegen generate
+          xcodebuild -project OutpostZero.xcodeproj -scheme OutpostZero -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO COMPRESS_PNG_FILES=NO STRIP_PNG_TEXT=NO build | tee authored-pilot-build.log
+          mkdir -p simulator-app
+          ditto DerivedData/Build/Products/Debug-iphonesimulator/OutpostZero.app simulator-app/OutpostZero.app
+      - name: Verify authored source is included byte-identically
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          p = Path("OutpostZero/world2_room01_authored.png")
+          copies = list(Path("simulator-app/OutpostZero.app").rglob(p.name))
+          assert len(copies) == 1, copies
+          assert hashlib.sha256(p.read_bytes()).digest() == hashlib.sha256(copies[0].read_bytes()).digest()
+          print("Authored pilot PNG is byte-identical in simulator bundle.")
+          PY
+      - name: Capture only authored World 2 Room 1
+        run: |
+          set -o pipefail
+          mkdir -p authored-pilot-review
+          python3 scripts/check_world2_simulator.py --pilot-only 2>&1 | tee authored-pilot-review/simulator.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: authored-pilot-simulator
+          path: |
+            authored-pilot-build.log
+            authored-pilot-review/
   world2:
     if: github.event_name != 'workflow_dispatch' || inputs.world == 'toxic' || inputs.world == 'all'
     runs-on: macos-15
@@ -87,15 +128,6 @@ jobs:
           set -o pipefail
           mkdir -p simulator-app world2-review
           ditto DerivedData/Build/Products/Debug-iphonesimulator/OutpostZero.app simulator-app/OutpostZero.app
-          python3 - <<'PY'
-          from pathlib import Path
-          import hashlib
-          p = Path("OutpostZero/world2_room01_authored.png")
-          copies = list(Path("simulator-app/OutpostZero.app").rglob(p.name))
-          assert len(copies) == 1, copies
-          assert hashlib.sha256(p.read_bytes()).digest() == hashlib.sha256(copies[0].read_bytes()).digest()
-          print("Authored pilot PNG is byte-identical in simulator bundle.")
-          PY
           python3 scripts/check_world2_simulator.py 2>&1 | tee world2-review/simulator.log
       - uses: actions/upload-artifact@v4
         if: always()
