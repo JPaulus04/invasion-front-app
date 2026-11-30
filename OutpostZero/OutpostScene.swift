@@ -2728,22 +2728,14 @@ final class OutpostScene: SKScene {
             arena.setScale(1)
             target = ArenaLayout.offset(for: pilot.position, viewportSize: size)
         } else if let (landscape, _) = authoredPilotLandscape() {
-            let viewport = WorldOneFraming.viewport(size: size,
-                safeTop: view?.safeAreaInsets.top ?? 0, safeBottom: view?.safeAreaInsets.bottom ?? 0)
-            // Keep actor scale readable on a portrait device. The camera pans
-            // horizontally across the wider authored image; vertical framing
-            // reserves space for the upright portal. A QA overview fits all art.
-            let overview = ProcessInfo.processInfo.arguments.contains("-authoredPilotOverview")
-            let fitHeight = viewport.height / (landscape.frame.height + 40)
-            let zoom = overview ? min(fitHeight, viewport.width / landscape.frame.width) :
-                min(0.85, fitHeight)
-            arena.setScale(zoom)
-            let x = landscape.frame.width * zoom <= viewport.width
-                ? viewport.midX - landscape.frame.midX * zoom
-                : min(max(viewport.midX - pilot.position.x * zoom,
-                          viewport.maxX - landscape.frame.maxX * zoom),
-                      viewport.minX - landscape.frame.minX * zoom)
-            target = CGPoint(x: x, y: viewport.midY - (landscape.frame.midY + 20) * zoom)
+            // Cover through the home-indicator area and tuck the north edge
+            // behind the HUD backing, without enlarging the playable world.
+            let viewport = CGRect(x: 0, y: 0, width: size.width,
+                height: max(160, size.height - max(16, view?.safeAreaInsets.top ?? 0) - 72))
+            let presentation = landscape.geometry.camera(viewport: viewport, pilot: pilot.position,
+                overview: ProcessInfo.processInfo.arguments.contains("-authoredPilotOverview"))
+            arena.setScale(presentation.scale)
+            target = presentation.offset
         } else if hasAuthoredTacticalScenery {
             let framing = authoredTacticalFraming
             arena.setScale(framing.scale)

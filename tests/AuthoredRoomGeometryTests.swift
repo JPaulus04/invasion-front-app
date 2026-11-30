@@ -19,6 +19,18 @@ import CoreGraphics
             near(g.frame.width/g.frame.height, source.width/source.height)
             near(g.frame.midX, bounds.midX); near(g.frame.midY, bounds.midY)
             precondition(bounds.insetBy(dx: -0.00001, dy: -0.00001).contains(g.frame))
+            // Actual presentation must cover the viewport even at either pan
+            // limit. This catches the former 0.85 cap and extra vertical offset.
+            let view = CGRect(x: 0, y: 0, width: size.width, height: size.height - 134)
+            for uv in [CGPoint.zero, CGPoint(x: 0.5, y: 0.5), CGPoint(x: 1, y: 1)] {
+                let camera = g.camera(viewport: view, pilot: g.worldPoint(uv), overview: false)
+                let visible = CGRect(x: g.frame.minX * camera.scale + camera.offset.x,
+                                     y: g.frame.minY * camera.scale + camera.offset.y,
+                                     width: g.frame.width * camera.scale,
+                                     height: g.frame.height * camera.scale)
+                precondition(visible.insetBy(dx: -0.00001, dy: -0.00001).contains(view))
+                near(visible.minY, view.minY); near(visible.maxY, view.maxY)
+            }
             let top = g.worldPoint(.zero), bottom = g.worldPoint(CGPoint(x: 1,y: 1))
             near(top.x, g.frame.minX); near(top.y, g.frame.maxY)
             near(bottom.x, g.frame.maxX); near(bottom.y, g.frame.minY)

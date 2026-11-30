@@ -52,7 +52,8 @@ def capture_authored_live(device, output):
     failure = None
     try:
         command("xcrun", "simctl", "launch", f"--stdout={log}", f"--stderr={stderr}",
-                device, BUNDLE, "-captureAuthoredPilotLive", "-qaMovingRun", timeout=90)
+                device, BUNDLE, "-captureAuthoredPilotLive", "-qaMovingRun",
+                "-qaSeed", "342", "-qaTicksPerRender", "2", timeout=90)
     except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
         failure = exc
     try:
