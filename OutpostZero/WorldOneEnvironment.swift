@@ -970,7 +970,10 @@ enum DimensionalLiquidPreview {
                                 seed: Int) -> SKSpriteNode {
         let w = patch.frame.width, h = patch.frame.height
         let pad = min(64, max(18,min(w,h)*0.62))
-        let canvas = CGSize(width:w+2*pad,height:h+2*pad)
+        // Keep the material reach independent of the raster extent.
+        // Outward shoulder centers plus rotated ellipses can exceed pad.
+        let extent = ceil(max(pad*2.1, max(w,h)*0.09))
+        let canvas = CGSize(width:w+2*extent,height:h+2*extent)
         let format = UIGraphicsImageRendererFormat()
         format.opaque = false
         format.scale = min(2,768/max(canvas.width,canvas.height))
