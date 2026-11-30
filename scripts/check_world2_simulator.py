@@ -45,16 +45,43 @@ def capture_verified_screenshot(device, path):
         return
 
 
-def run_encounters(device, output):
-    # An actual SpriteKit capture, frozen because the source polygon map
-    # has not been traced. This is presentation evidence only.
+def capture_authored_pilot(device, output):
+    """Capture only the real Room 1 presentation, independently of boss tests."""
     pilot_log = output / "authored-pilot.log"
-    command("xcrun", "simctl", "launch", "--terminate-running-process",
-            f"--stdout={pilot_log}", f"--stderr={output / 'authored-pilot-stderr.log'}",
-            device, BUNDLE, "-captureAuthoredRoomPilot", timeout=90)
-    wait_for_log(pilot_log, lambda log: "[AUTHORED PILOT READY]" in log)
-    capture_verified_screenshot(device, output / "authored-pilot-room01.png")
-    print("Room 1 authored landscape: frozen presentation captured; collision unverified", flush=True)
+    stderr = output / "authored-pilot-stderr.log"
+    failure = None
+    try:
+        command("xcrun", "simctl", "launch",
+                f"--stdout={pilot_log}", f"--stderr={stderr}",
+                device, BUNDLE, "-captureAuthoredRoomPilot", timeout=90)
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+        failure = exc
+    # A simctl timeout does not prove the app never launched. Observe the
+    # original process and preserve its evidence; never blindly relaunch.
+    try:
+        wait_for_log(pilot_log, lambda log: "[AUTHORED PILOT READY]" in log, timeout=60)
+    except AssertionError as exc:
+        if stderr.exists():
+            print(stderr.read_text(errors="replace")[-4000:], flush=True)
+        raise exc from failure
+    path = output / "authored-pilot-room01.png"
+    capture_verified_screenshot(device, path)
+    # A compact copy in CI logs allows visual review even when the connector
+    # can list binary artifacts but cannot retrieve their image bytes.
+    import base64
+    import io
+    with Image.open(path) as im:
+        im = im.convert("RGB")
+        im.thumbnail((500, 750))
+        encoded_image = io.BytesIO()
+        im.save(encoded_image, format="JPEG", quality=85)
+    encoded = base64.b64encode(encoded_image.getvalue()).decode("ascii")
+    for start in range(0, len(encoded), 1600):
+        print("AUTHORED_SIM_THUMB " + encoded[start:start+1600], flush=True)
+    print("Room 1 frozen presentation captured; collision unverified", flush=True)
+
+
+def run_encounters(device, output):
     encounters = [
         (10, "corrosionravager", r"sweep.*charge"),
         (20, "blighthydra", r"head_left.*head_center.*head_right.*root_strike"),
@@ -78,7 +105,14 @@ def run_encounters(device, output):
 
 
 if __name__ == "__main__":
-    output = Path("world2-review").resolve()
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--pilot-only", action="store_true")
+    args = parser.parse_args()
+    output = Path("authored-pilot-review" if args.pilot_only else "world2-review").resolve()
     output.mkdir(exist_ok=True)
-    with focused_simulator("world2", output) as device:
-        run_encounters(device, output)
+    with focused_simulator("authored-pilot" if args.pilot_only else "world2", output) as device:
+        if args.pilot_only:
+            capture_authored_pilot(device, output)
+        else:
+            run_encounters(device, output)
