@@ -1715,7 +1715,23 @@ final class OutpostScene: SKScene {
                   holdDefenseQAScreenshot else {
                 preconditionFailure("Authored pilot image failed to replace static scenery")
             }
-            print("[AUTHORED PILOT READY] world=2 room=1 pixels=\(texture.size()) frame=\(landscape.frame) frozen=true collision=unmapped")
+            // This frozen fixture stages existing actor positions onto the
+            // aspect-fitted artwork rather than the old tall tactical floor.
+            // These are presentation coordinates only, not walkable anchors.
+            let stagingBounds = roomBounds
+            func staged(_ position: CGPoint) -> CGPoint {
+                let u = (position.x - stagingBounds.minX) / stagingBounds.width
+                let v = (stagingBounds.maxY - position.y) / stagingBounds.height
+                return landscape.worldPoint(CGPoint(x: min(0.86, max(0.14, u)),
+                                                    y: min(0.84, max(0.22, v))))
+            }
+            pilot.position = staged(pilot.position)
+            for enemy in enemies { enemy.node.position = staged(enemy.node.position) }
+            updateArenaCamera(delta: 1)
+            precondition(landscape.frame.contains(pilot.position) &&
+                         enemies.allSatisfy { landscape.frame.contains($0.node.position) },
+                         "Staged actors must remain within the complete authored image")
+            print("[AUTHORED PILOT READY] world=2 room=1 pixels=\(texture.size()) frame=\(landscape.frame) frozen=true collision=unmapped actors=inside-image")
             fflush(stdout)
         }
         if let capture = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("-captureBuild342Hazards=") }) {
