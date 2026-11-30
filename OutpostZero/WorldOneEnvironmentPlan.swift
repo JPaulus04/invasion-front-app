@@ -261,6 +261,32 @@ enum WorldOneEnvironmentPlan {
 /// Toxic Crossing production contract. Uses the existing live room bounds;
 /// no terrain, collision, spawn, or progression changes. Art is staged separately.
 enum ToxicEnvironmentPlan {
+    // Authored composition families, independent of the reusable floor tiles.
+    enum Layout: String, CaseIterable {
+        case courtyard, runoff, split, passage, centerpiece, fortified
+        static let campaign: [Layout] = [
+            .courtyard,.passage,.runoff,.centerpiece,.split,
+            .runoff,.courtyard,.passage,.split,.fortified,
+            .centerpiece,.courtyard,.runoff,.passage,.split,
+            .courtyard,.centerpiece,.runoff,.passage,.fortified,
+            .split,.centerpiece,.courtyard,.runoff,.passage,
+            .split,.centerpiece,.courtyard,.fortified,.fortified
+        ]
+        static func forRoom(_ room: Int) -> Layout {
+            campaign[(max(1,room)-1)%campaign.count]
+        }
+        // Side-specific landmark groupings leave the existing combat geometry intact.
+        func spacing(_ t: CGFloat, side: Int) -> CGFloat {
+            switch self {
+            case .courtyard: return t
+            case .runoff: return side == 0 ? 0.12+0.52*t : 0.36+0.52*t
+            case .split: return t < 0.5 ? t*0.68 : 0.66+(t-0.5)*0.68
+            case .passage: return side.isMultiple(of:2) ? 0.08+0.65*t : 0.27+0.65*t
+            case .centerpiece: return 0.20+0.60*t
+            case .fortified: return 0.04+0.92*t
+            }
+        }
+    }
     enum Theme: String, CaseIterable {
         case containment, runoff, ruins, boss
         static func forRoom(_ room: Int) -> Theme {
@@ -275,6 +301,7 @@ enum ToxicEnvironmentPlan {
     struct Plan {
         let room: Int
         let theme: Theme
+        var layout: Layout { Layout.forRoom(room) }
         let bounds: CGRect
         let groundBounds: CGRect
         let props: [WorldOneEnvironmentPlan.Prop]
@@ -325,7 +352,7 @@ enum ToxicEnvironmentPlan {
                 let height: CGFloat = (theme == .boss ? 106 : 82) + CGFloat((index*13+room*7+side*3)%25)
                 let ratio = aspect(asset)
                 let width = height * (ratio.isFinite && ratio > 0 ? ratio : 1)
-                let t = (CGFloat(index)+0.5)/CGFloat(count)
+                let t = Layout.forRoom(room).spacing((CGFloat(index)+0.5)/CGFloat(count), side: side)
                 let gap = CGFloat(8+(index*17+room*11)%18)
                 let x: CGFloat, y: CGFloat
                 switch side {
