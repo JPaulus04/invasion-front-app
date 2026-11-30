@@ -403,6 +403,29 @@ enum AuthoredEnvironmentRenderer {
                     }
                 }
             }
+            // Clustered tonal pockets anchor the perimeter composition.
+            // Alternate broad masses and quieter gaps; leave the combat lane open.
+            for side in [CGFloat(-1), CGFloat(1)] {
+                let clusters = max(3,min(7,Int(ceil(bounds.height/190))))
+                for index in 0..<clusters {
+                    let t = (CGFloat(index)+0.25+random()*0.50)/CGFloat(clusters)
+                    let reach = min(band*0.82,70)*(0.72+random()*0.45)
+                    let x = bounds.width/2 + side*(bounds.width/2+reach*0.18)
+                    let y = bounds.height*t
+                    guard let shade = CGGradient(colorsSpace:cs,
+                        colors:[palette.1.withAlphaComponent(0.30).cgColor,
+                                palette.1.withAlphaComponent(0.12).cgColor,
+                                palette.1.withAlphaComponent(0).cgColor] as CFArray,
+                        locations:[0,0.48,1]) else { continue }
+                    cg.saveGState()
+                    cg.translateBy(x:x,y:y)
+                    cg.rotate(by:side*(0.15+random()*0.35))
+                    cg.scaleBy(x:0.72,y:1.35+random()*0.35)
+                    cg.drawRadialGradient(shade,startCenter:.zero,startRadius:0,
+                                          endCenter:.zero,endRadius:reach,options:[])
+                    cg.restoreGState()
+                }
+            }
             // A broad exterior-only tonal falloff establishes foreground
             // depth without darkening the combat floor or adding sprite nodes.
             if let depthGradient = CGGradient(colorsSpace: cs,
