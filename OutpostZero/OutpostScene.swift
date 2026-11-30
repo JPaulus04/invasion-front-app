@@ -1705,6 +1705,19 @@ final class OutpostScene: SKScene {
         if let capture = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("-captureBuild341=") }) {
             captureBuild341(String(capture.dropFirst("-captureBuild341=".count)))
         }
+        if ProcessInfo.processInfo.arguments.contains("-captureAuthoredRoomPilot") {
+            captureBuild341("2-1")
+            guard let (landscape, texture) = authoredPilotLandscape(),
+                  zoneScenery.children.count == 1,
+                  zoneScenery.childNode(withName: "authoredRoomLandscape") != nil,
+                  arena.childNode(withName: "roomArtwork")?.isHidden == true,
+                  hazardScenery.children.isEmpty,
+                  holdDefenseQAScreenshot else {
+                preconditionFailure("Authored pilot image failed to replace static scenery")
+            }
+            print("[AUTHORED PILOT READY] world=2 room=1 pixels=\(texture.size()) frame=\(landscape.frame) frozen=true collision=unmapped")
+            fflush(stdout)
+        }
         if let capture = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("-captureBuild342Hazards=") }) {
             captureBuild342Hazards(String(capture.dropFirst("-captureBuild342Hazards=".count)))
         }
@@ -2591,9 +2604,31 @@ final class OutpostScene: SKScene {
         return (zoom, CGPoint(x: center.x*(1-zoom), y: center.y*(1-zoom)))
     }
 
+    // Until the source artwork has been inspected and its normalized map
+    // traced, this is an explicitly frozen presentation fixture, not live
+    // campaign collision. Release and all other rooms retain their renderer.
+    private var authoredPilotPreview: Bool {
+        #if DEBUG
+        return selectedWorld.id == 1 && wave == 1 && !expandedArenaPreview &&
+            ProcessInfo.processInfo.arguments.contains("-captureAuthoredRoomPilot")
+        #else
+        return false
+        #endif
+    }
+
+    private func authoredPilotLandscape() -> (AuthoredRoomLandscape, SKTexture)? {
+        guard authoredPilotPreview,
+              let texture = worldOneTexture(named: "world2_room01_authored"),
+              let landscape = AuthoredRoomLandscape.make(asset: "world2_room01_authored",
+                textureSize: texture.size(), inside: WorldOneFraming.worldFrame(room: roomBounds))
+        else { return nil }
+        return (landscape, texture)
+    }
+
     private var hasAuthoredTacticalScenery: Bool {
         guard wave > 0, !expandedArenaPreview, worldMapIndex != 0 else { return false }
-        return zoneScenery.childNode(withName: "authoredToxicWorld") != nil ||
+        return zoneScenery.childNode(withName: "authoredRoomLandscape") != nil ||
+            zoneScenery.childNode(withName: "authoredToxicWorld") != nil ||
             zoneScenery.childNode(withName: "authoredFrostWorld") != nil ||
             zoneScenery.childNode(withName: "authoredIronWorld") != nil
     }
@@ -2610,6 +2645,14 @@ final class OutpostScene: SKScene {
         } else if expandedArenaPreview {
             arena.setScale(1)
             target = ArenaLayout.offset(for: pilot.position, viewportSize: size)
+        } else if let (landscape, _) = authoredPilotLandscape() {
+            let viewport = WorldOneFraming.viewport(size: size,
+                safeTop: view?.safeAreaInsets.top ?? 0, safeBottom: view?.safeAreaInsets.bottom ?? 0)
+            let zoom = min(1, min(viewport.width / landscape.frame.width,
+                                  viewport.height / landscape.frame.height))
+            arena.setScale(zoom)
+            target = CGPoint(x: viewport.midX - landscape.frame.midX * zoom,
+                             y: viewport.midY - landscape.frame.midY * zoom)
         } else if hasAuthoredTacticalScenery {
             let framing = authoredTacticalFraming
             arena.setScale(framing.scale)
@@ -4545,6 +4588,10 @@ final class OutpostScene: SKScene {
                     frame: $0.offsetBy(dx: roomBounds.minX, dy: roomBounds.minY), outline: [])
             }
         }
+        // Baked art owns static hazards in the frozen preview. The legacy
+        // physical patches are retained only for staging the existing fixture;
+        // they are NOT an approved map for the authored image.
+        if zoneScenery.childNode(withName: "authoredRoomLandscape") != nil { return }
         let authoredWorld = authoredEnvironmentWorldID
         for (hazardIndex, patch) in roomHazards.enumerated() {
             if worldMapIndex == 0 && worldOneLiveLayout?.kind == .passage &&
@@ -6210,6 +6257,14 @@ final class OutpostScene: SKScene {
     }
 
     private func updateZoneScenery(_ requestedZone: Int) {
+        if let (landscape, texture) = authoredPilotLandscape() {
+            zoneScenery.removeAllChildren()
+            arena.childNode(withName: "campaignExterior")?.removeFromParent()
+            arena.childNode(withName: "expandedArenaPreviewGround")?.isHidden = true
+            arena.childNode(withName: "roomArtwork")?.isHidden = true
+            zoneScenery.addChild(landscape.makeNode(texture: texture))
+            return
+        }
         if worldMapIndex == 0 {
             zoneScenery.removeAllChildren()
             arena.childNode(withName: "campaignExterior")?.removeFromParent()

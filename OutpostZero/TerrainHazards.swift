@@ -38,7 +38,7 @@ enum TerrainHazards {
         func outlinePath() -> CGPath { collisionPath }
 
         func contains(_ point: CGPoint, margin: CGFloat = 0) -> Bool {
-            if kind == .rubble {
+            if kind == .rubble && outline.isEmpty {
                 return frame.insetBy(dx: -margin, dy: -margin).contains(point)
             }
             let local = CGPoint(x: point.x - frame.midX,

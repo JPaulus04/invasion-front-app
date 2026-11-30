@@ -46,6 +46,15 @@ def capture_verified_screenshot(device, path):
 
 
 def run_encounters(device, output):
+    # An actual SpriteKit capture, frozen because the source polygon map
+    # has not been traced. This is presentation evidence only.
+    pilot_log = output / "authored-pilot.log"
+    command("xcrun", "simctl", "launch", "--terminate-running-process",
+            f"--stdout={pilot_log}", f"--stderr={output / 'authored-pilot-stderr.log'}",
+            device, BUNDLE, "-captureAuthoredRoomPilot", timeout=90)
+    wait_for_log(pilot_log, lambda log: "[AUTHORED PILOT READY]" in log)
+    capture_verified_screenshot(device, output / "authored-pilot-room01.png")
+    print("Room 1 authored landscape: frozen presentation captured; collision unverified", flush=True)
     encounters = [
         (10, "corrosionravager", r"sweep.*charge"),
         (20, "blighthydra", r"head_left.*head_center.*head_right.*root_strike"),

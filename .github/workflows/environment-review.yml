@@ -5,6 +5,8 @@ on:
   pull_request:
     paths:
       - 'OutpostZero/ArtAssets/world[234]_*.png'
+      - 'OutpostZero/world2_room01_authored.png'
+      - 'OutpostZero/AuthoredRoomLandscape.swift'
       - 'OutpostZero/OutpostScene.swift'
       - 'OutpostZero/WorldOneEnvironment*.swift'
       - 'OutpostZero/WorldShowcase.swift'
@@ -25,6 +27,41 @@ concurrency:
   group: environment-review-${{ github.ref }}-${{ inputs.world }}
   cancel-in-progress: true
 jobs:
+  authored-pilot-source:
+    if: github.event_name != 'workflow_dispatch' || inputs.world == 'toxic' || inputs.world == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'Pillow>=11,<13'
+      - name: Inspect uploaded PNG and export actual source review
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          import hashlib, base64, io
+          p = Path("OutpostZero/world2_room01_authored.png")
+          with Image.open(p) as im:
+              assert im.format == "PNG"
+              im.verify()
+          with Image.open(p) as im:
+              im.load()
+              assert im.width > 0 and im.height > 0
+              print(f"AUTHORED_SOURCE {im.width}x{im.height} mode={im.mode} sha256={hashlib.sha256(p.read_bytes()).hexdigest()}")
+              im = im.convert("RGB")
+              im.thumbnail((500, 500))
+              im.save("authored-pilot-source.jpg", quality=88)
+              encoded = base64.b64encode(Path("authored-pilot-source.jpg").read_bytes()).decode()
+              for start in range(0, len(encoded), 1600):
+                  print("AUTHORED_THUMB " + encoded[start:start+1600])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: authored-pilot-source
+          path: authored-pilot-source.jpg
   world2:
     if: github.event_name != 'workflow_dispatch' || inputs.world == 'toxic' || inputs.world == 'all'
     runs-on: macos-15
@@ -44,12 +81,21 @@ jobs:
           python3 -m pip install --break-system-packages 'Pillow>=11'
           python3 scripts/generate_icon.py
           xcodegen generate
-          xcodebuild -project OutpostZero.xcodeproj -scheme OutpostZero -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build | tee world2-build.log
+          xcodebuild -project OutpostZero.xcodeproj -scheme OutpostZero -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO COMPRESS_PNG_FILES=NO STRIP_PNG_TEXT=NO build | tee world2-build.log
       - name: Run focused simulator encounters
         run: |
           set -o pipefail
           mkdir -p simulator-app world2-review
           ditto DerivedData/Build/Products/Debug-iphonesimulator/OutpostZero.app simulator-app/OutpostZero.app
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          p = Path("OutpostZero/world2_room01_authored.png")
+          copies = list(Path("simulator-app/OutpostZero.app").rglob(p.name))
+          assert len(copies) == 1, copies
+          assert hashlib.sha256(p.read_bytes()).digest() == hashlib.sha256(copies[0].read_bytes()).digest()
+          print("Authored pilot PNG is byte-identical in simulator bundle.")
+          PY
           python3 scripts/check_world2_simulator.py 2>&1 | tee world2-review/simulator.log
       - uses: actions/upload-artifact@v4
         if: always()
