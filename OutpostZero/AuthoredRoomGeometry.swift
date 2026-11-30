@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 
 /// Coordinates in source PNG units: (0,0) is top-left, (1,1) bottom-right.
 struct AuthoredRoomGeometry {
