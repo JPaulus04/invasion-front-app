@@ -45,19 +45,50 @@ def capture_verified_screenshot(device, path):
         return
 
 
+def capture_authored_live(device, output):
+    """Real auto-fire, movement, damage, rewards, gate entry and Room 2 transition."""
+    log = output / "authored-live.log"
+    stderr = output / "authored-live-stderr.log"
+    failure = None
+    try:
+        command("xcrun", "simctl", "launch", f"--stdout={log}", f"--stderr={stderr}",
+                device, BUNDLE, "-captureAuthoredPilotLive", "-qaMovingRun", timeout=90)
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+        failure = exc
+    try:
+        wait_for_log(log, lambda t: "[AUTHORED LIVE] entered room=1" in t, timeout=60)
+        wait_for_log(log, lambda t: "[AUTHORED LIVE] combat" in t or "outcome=defeat" in t,
+                     timeout=90)
+        assert "outcome=defeat" not in log.read_text(errors="replace"), "Pilot defeated before combat capture"
+        capture_verified_screenshot(device, output / "authored-live-combat.png")
+        wait_for_log(log, lambda t: "[AUTHORED LIVE] completed room=1 entered=2" in t or
+                     "outcome=defeat" in t, timeout=180)
+        evidence = log.read_text(errors="replace")
+        assert "[PHASE4 ROOM] cleared=1" in evidence, "No genuine Room 1 clear"
+        assert "[AUTHORED LIVE] completed room=1 entered=2" in evidence, "No genuine portal transition"
+        assert "outcome=defeat" not in evidence, "Pilot defeated"
+        capture_verified_screenshot(device, output / "authored-live-room02.png")
+        for line in evidence.splitlines():
+            if "[AUTHORED LIVE]" in line or "[PHASE4 ROOM]" in line:
+                print(line, flush=True)
+    except (AssertionError, subprocess.SubprocessError) as exc:
+        if stderr.exists():
+            print(stderr.read_text(errors="replace")[-4000:], flush=True)
+        raise exc from failure
+
+
 def capture_authored_pilot(device, output):
     """Capture real mapped Room 1 fixture states; no campaign replay."""
     import base64
     import io
-    for index, state in enumerate(("overview", "entry", "collision", "acid", "gate")):
+    for index, state in enumerate(("overview", "entry", "collision", "acid", "gate", "map")):
         pilot_log = output / f"authored-pilot-{state}.log"
         stderr = output / f"authored-pilot-{state}-stderr.log"
         args = ["xcrun", "simctl", "launch"]
-        if index:
-            args.append("--terminate-running-process")
+        args.append("--terminate-running-process")
         args.extend([f"--stdout={pilot_log}", f"--stderr={stderr}", device,
                      BUNDLE, "-captureAuthoredRoomPilot", f"-authoredPilotState={state}"])
-        if state == "overview":
+        if state in ("overview", "map"):
             args.append("-authoredPilotOverview")
         failure = None
         try:
@@ -115,6 +146,16 @@ if __name__ == "__main__":
     output.mkdir(exist_ok=True)
     with focused_simulator("authored-pilot" if args.pilot_only else "world2", output) as device:
         if args.pilot_only:
+            # Always retain the staged visual evidence, even if live combat fails.
+            # Run live first on a fresh install, then collect the fixture captures.
+            live_failure = None
+            try:
+                capture_authored_live(device, output)
+            except Exception as exc:
+                live_failure = exc
+                print(f"::error::Authored live play failed: {exc}", flush=True)
             capture_authored_pilot(device, output)
+            if live_failure is not None:
+                raise live_failure
         else:
             run_encounters(device, output)

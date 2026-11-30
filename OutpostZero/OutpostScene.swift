@@ -350,6 +350,14 @@ final class OutpostScene: SKScene {
     private var pilotHitCount = 0
     private var playtestMovementDistance: CGFloat = 0
     private var playtestEnemiesDefeated = 0
+    private var authoredPilotLiveCombatReported = false
+    private var authoredPilotLive: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        return ProcessInfo.processInfo.arguments.contains("-captureAuthoredPilotLive")
+        #else
+        return false
+        #endif
+    }
     // Simulator-only real combat drivers. They do not award victories,
     // bypass damage, or alter enemy statistics.
     private var qaStationaryRun: Bool {
@@ -1754,6 +1762,16 @@ final class OutpostScene: SKScene {
                 precondition(phase == .gate && !passageGate.isHidden)
                 pilot.position = resolvePilotMovement(from: entryPoint, to: authoredGatePosition)
                 precondition(RoomRules.enteredGate(pilot: pilot.position, gate: passageGate.position))
+            case "map":
+                for patch in roomHazards {
+                    let outline = SKShapeNode(path: patch.outlinePath())
+                    outline.position = CGPoint(x: patch.frame.midX, y: patch.frame.midY)
+                    outline.fillColor = (patch.kind == .acid ? SKColor.cyan : SKColor.red).withAlphaComponent(0.16)
+                    outline.strokeColor = patch.kind == .acid ? .cyan : .red
+                    outline.lineWidth = 3
+                    outline.zPosition = 2
+                    hazardScenery.addChild(outline)
+                }
             case "entry", "overview":
                 break
             default:
@@ -2130,7 +2148,20 @@ final class OutpostScene: SKScene {
             // Fresh combat begins through the same production entry path.
             // QA is intentionally not allowed to skip room clears.
             qaReplay?.header()
+            if authoredPilotLive {
+                // Unlock the selected test world only, without changing combat
+                // health, damage, enemies, rewards or room-clear conditions.
+                _ = WorldCatalog.recordVictory(0, stars: 1)
+                worldMapIndex = WorldTwoCampaign.world
+                showReady()
+            }
             precondition(enterSelectedWorld(), "QA requires a fresh, ready pilot")
+            if authoredPilotLive {
+                precondition(wave == 1 && authoredPilotLandscape() != nil &&
+                    zoneScenery.childNode(withName: "authoredRoomLandscape") != nil)
+                print("[AUTHORED LIVE] entered room=1 target=\(waveTarget)")
+                fflush(stdout)
+            }
             print("[PHASE4 QA] profile=\(qaStationaryRun ? "stationary" : "moving") started world=\(worldMapIndex + 1)")
             fflush(stdout)
         }
@@ -7692,6 +7723,26 @@ final class OutpostScene: SKScene {
 
     private func updateSimulation(_ currentTime: TimeInterval) {
         if holdDefenseQAScreenshot { return }
+        if authoredPilotLive {
+            if wave == 2 {
+                precondition(worldMapIndex == WorldTwoCampaign.world && phase == .playing &&
+                    authoredPilotLandscape() == nil &&
+                    zoneScenery.childNode(withName: "authoredRoomLandscape") == nil &&
+                    playtestEnemiesDefeated > 0 && playtestMovementDistance > 25,
+                    "Room 1 must clear through combat and transition to the ordinary Room 2 renderer")
+                print("[AUTHORED LIVE] completed room=1 entered=2 kills=\(playtestEnemiesDefeated) movement=\(Int(playtestMovementDistance)) health=\(health)")
+                fflush(stdout)
+                holdDefenseQAScreenshot = true
+                arena.isPaused = true
+                return
+            }
+            if wave == 1 && phase == .playing && !authoredPilotLiveCombatReported &&
+                playtestMovementDistance > 25 && enemies.contains(where: { combatTime >= $0.activeAt }) {
+                authoredPilotLiveCombatReported = true
+                print("[AUTHORED LIVE] combat movement=\(Int(playtestMovementDistance)) living=\(enemies.count)")
+                fflush(stdout)
+            }
+        }
         if lastUpdate == 0 { lastUpdate = currentTime; clock = currentTime }
         let dt = min(0.05, max(0, currentTime - lastUpdate))
         let gameDt = dt * (fastForward ? 2.0 : 1.0)
@@ -10719,6 +10770,11 @@ final class OutpostScene: SKScene {
     private func qaExitTarget() -> CGPoint {
         let destination = activeEncounter == .survival
             ? extractionPortal.position : passageGate.position
+        if let (landscape, _) = authoredPilotLandscape(),
+           let waypoint = ToxicRoomOneMap.waypoint(in: landscape, from: pilot.position,
+               to: destination, radius: 12, patches: roomHazards) {
+            return waypoint
+        }
         if qaExitWaypoints.isEmpty {
             // The central World 1 lane is clear except for defense reactors.
             // Walk around their collision footprint, using normal movement.
