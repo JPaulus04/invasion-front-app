@@ -204,6 +204,43 @@ enum AuthoredEnvironmentRenderer {
         }
     }
 
+    /// Small exterior-only companion silhouettes reinforce landmark clusters.
+    static func installExteriorCompanions(bounds: CGRect, in root: SKNode) {
+        let sources = root.children.compactMap { $0 as? SKSpriteNode }.filter {
+            ($0.name ?? "").hasPrefix("unifiedScenery_") &&
+            $0.size.height >= 70 && !bounds.contains($0.position)
+        }
+        var occupied = root.children.compactMap { $0 as? SKSpriteNode }.filter {
+            ($0.name ?? "").hasPrefix("unifiedScenery_")
+        }.map { $0.frame }
+        var added = 0
+        for (index, source) in sources.enumerated() {
+            guard added < 8, let art = source.texture else { continue }
+            let p = source.position
+            let side: CGFloat = p.x < bounds.midX ? -1 : 1
+            let scale: CGFloat = 0.32 + CGFloat(index%3)*0.07
+            let companion = SKSpriteNode(texture: art)
+            companion.name = "unifiedScenery_exteriorCompanion"
+            companion.size = CGSize(width:source.size.width*scale,height:source.size.height*scale)
+            companion.anchorPoint = source.anchorPoint
+            companion.position = CGPoint(x:p.x+side*source.size.width*0.42,
+                y:p.y+CGFloat(index.isMultiple(of:2) ? 1 : -1)*source.size.height*0.42)
+            companion.xScale = -source.xScale
+            companion.color = source.color
+            companion.colorBlendFactor = min(0.5,source.colorBlendFactor+0.12)
+            companion.alpha = 0.86
+            companion.zPosition = source.zPosition-0.05
+            let frame = companion.frame
+            guard !frame.intersects(bounds.insetBy(dx:-8,dy:-8)),
+                  bounds.insetBy(dx:-150,dy:-150).contains(frame),
+                  !occupied.contains(where: { $0.intersects(frame.insetBy(dx:3,dy:3)) })
+            else { continue }
+            root.addChild(companion)
+            occupied.append(frame)
+            added += 1
+        }
+    }
+
     /// A terrain-led, textured shelf connecting the actual exterior scenery.
     /// One bounded raster per room; no physics or gameplay changes.
     static func installContinuousMaterialBank(bounds: CGRect, in root: SKNode,
@@ -789,6 +826,7 @@ enum ToxicEnvironment {
                 position: prop.position, size: prop.size, anchorY: prop.anchorY,
                 bounds: plan.bounds, in: root, texture: texture)
         }
+        AuthoredEnvironmentRenderer.installExteriorCompanions(bounds: plan.bounds, in: root)
         AuthoredEnvironmentRenderer.installContinuousMaterialBank(bounds: plan.bounds, in: root,
             material: texture(plan.materialNames[plan.variant(column: 0, row: 0)]))
         AuthoredEnvironmentRenderer.connectBiomeFoundations(bounds: plan.bounds, in: root)
@@ -1434,6 +1472,7 @@ enum FrostEnvironment {
                 zPosition: -12.2, in: root, lowProfile: true)
             root.addChild(sprite)
         }
+        AuthoredEnvironmentRenderer.installExteriorCompanions(bounds: plan.bounds, in: root)
         AuthoredEnvironmentRenderer.installContinuousMaterialBank(bounds: plan.bounds, in: root,
             material: texture(FrostEnvironmentPlan.materials[plan.variant(column: 0,row: 0)]))
         AuthoredEnvironmentRenderer.connectBiomeFoundations(bounds: plan.bounds, in: root)
@@ -1488,6 +1527,7 @@ enum IronEnvironment {
                 rotation: sprite.zRotation, mirrored: sprite.xScale < 0, lowProfile: true)
             root.addChild(sprite)
         }
+        AuthoredEnvironmentRenderer.installExteriorCompanions(bounds: plan.bounds, in: root)
         AuthoredEnvironmentRenderer.installContinuousMaterialBank(bounds: plan.bounds, in: root,
             material: texture(IronEnvironmentPlan.materials[plan.variant(column: 0,row: 0)]))
         AuthoredEnvironmentRenderer.connectBiomeFoundations(bounds: plan.bounds, in: root)
