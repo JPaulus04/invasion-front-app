@@ -10,6 +10,7 @@ on:
       - 'OutpostZero/AuthoredRoomGeometry.swift'
       - 'OutpostZero/ToxicRoomOneMap.swift'
       - 'tests/AuthoredRoomGeometryTests.swift'
+      - 'tests/ToxicRoomOneMapTests.swift'
       - 'OutpostZero/OutpostScene.swift'
       - 'OutpostZero/WorldOneEnvironment*.swift'
       - 'OutpostZero/WorldShowcase.swift'
@@ -77,6 +78,10 @@ jobs:
         run: |
           swiftc OutpostZero/AuthoredRoomGeometry.swift tests/AuthoredRoomGeometryTests.swift -o "$RUNNER_TEMP/authored-room-geometry"
           "$RUNNER_TEMP/authored-room-geometry"
+      - name: Test actual mapped collision and navigation
+        run: |
+          swiftc OutpostZero/AuthoredRoomGeometry.swift OutpostZero/AuthoredRoomLandscape.swift OutpostZero/ToxicRoomOneMap.swift OutpostZero/TerrainHazards.swift OutpostZero/RoomRules.swift tests/ToxicRoomOneMapTests.swift -o "$RUNNER_TEMP/toxic-room-one-map"
+          "$RUNNER_TEMP/toxic-room-one-map"
       - name: Build Debug simulator app
         run: |
           set -eo pipefail
