@@ -1,4 +1,5 @@
 import SpriteKit
+import CoreImage
 // Build 330 validation checkpoint: integrated pause, terrain lighting, and pilot presentation.
 import UIKit
 import Darwin
@@ -4681,7 +4682,16 @@ final class OutpostScene: SKScene {
                 shape.fillColor = .clear
                 shape.strokeColor = .clear
                 shape.lineWidth = 0
-                hazardScenery.addChild(shape)
+                // The traced polygon remains the exact damage boundary. Only
+                // its presentation is blurred: a hard translucent polygon
+                // otherwise cuts across the painted water and rock bank.
+                let glow = SKEffectNode()
+                glow.name = "authoredAcidGlow"
+                glow.filter = CIFilter(name: "CIGaussianBlur", parameters: [kCIInputRadiusKey: 10])
+                glow.shouldEnableEffects = true
+                glow.shouldRasterize = true
+                glow.addChild(shape)
+                hazardScenery.addChild(glow)
                 acidVisualNodes.append(shape)
             }
             return
