@@ -390,6 +390,40 @@ enum AuthoredEnvironmentRenderer {
                     }
                 }
             }
+            // Toxic room families drive continuous terrain masses, not scattered decals.
+            if world == 2 {
+                let layout = ToxicEnvironmentPlan.Layout.forRoom(room)
+                let phase = CGFloat(room % 7)*0.31
+                let steps = max(18,min(64,Int(ceil(bounds.height/18))))
+                for side in [CGFloat(-1),CGFloat(1)] {
+                    for index in 0...steps {
+                        let t = CGFloat(index)/CGFloat(steps)
+                        let profile: CGFloat
+                        switch layout {
+                        case .courtyard: profile = 0.55+0.18*cos(t*6.28+phase)
+                        case .runoff: profile = 0.65+0.30*sin(t*6.28+phase+side)
+                        case .split: profile = 0.30+0.65*exp(-pow((t-0.50)*5,2))
+                        case .passage: profile = 0.55+side*0.34*sin(t*6.28+phase)
+                        case .centerpiece: profile = 0.30+0.62*exp(-pow((t-0.62)*4,2))
+                        case .fortified: profile = 0.80+0.10*cos(t*12.56)
+                        }
+                        let reach = min(bounds.width*0.24,band*profile)
+                        let x = bounds.width/2+side*(bounds.width/2-reach*0.22)
+                        let y = bounds.height*t
+                        guard let bank = CGGradient(colorsSpace:cs,
+                            colors:[palette.0.withAlphaComponent(0.34).cgColor,
+                                    palette.1.withAlphaComponent(0.19).cgColor,
+                                    palette.1.withAlphaComponent(0).cgColor] as CFArray,
+                            locations:[0,0.55,1]) else { continue }
+                        cg.saveGState()
+                        cg.translateBy(x:x,y:y)
+                        cg.scaleBy(x:1.25,y:0.58)
+                        cg.drawRadialGradient(bank,startCenter:.zero,startRadius:0,
+                            endCenter:.zero,endRadius:max(18,reach),options:[])
+                        cg.restoreGState()
+                    }
+                }
+            }
             // Build a continuous, meandering material shelf before the
             // individual deposits. Overlapping cross-sections create a
             // shared foundation instead of isolated circular washes.
