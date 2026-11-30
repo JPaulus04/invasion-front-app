@@ -868,7 +868,7 @@ enum DimensionalLiquidPreview {
     private static func dryBank(patch: TerrainHazards.Patch, shoreline: Shoreline,
                                 seed: Int) -> SKSpriteNode {
         let w = patch.frame.width, h = patch.frame.height
-        let pad = min(44, max(14,min(w,h)*0.44))
+        let pad = min(64, max(18,min(w,h)*0.62))
         let canvas = CGSize(width:w+2*pad,height:h+2*pad)
         let format = UIGraphicsImageRendererFormat()
         format.opaque = false
@@ -958,10 +958,11 @@ enum DimensionalLiquidPreview {
                 let countBank = max(1,min(18,Int(ceil(length/max(3,pad*0.55)))))
                 for j in 0..<countBank {
                     let t = (CGFloat(j)+0.5)/CGFloat(countBank)
-                    let reach = pad*(0.52+random()*0.38)
-                    let point = CGPoint(x:a.x+dx*t+nx*reach*0.48,
-                                        y:a.y+dy*t+ny*reach*0.48)
-                    let tangent = max(length/CGFloat(countBank)*1.25,pad*0.48)
+                    let phase = (CGFloat(index)+t)*1.73 + CGFloat(seed % 19)
+                    let reach = pad*(0.36+0.34*(0.5+0.5*sin(phase))+random()*0.20)
+                    let point = CGPoint(x:a.x+dx*t+nx*reach*0.72,
+                                        y:a.y+dy*t+ny*reach*0.72)
+                    let tangent = max(length/CGFloat(countBank)*1.65,pad*0.58)
                     let color = (j+index).isMultiple(of:3) ? palette.1 : palette.0
                     let opacity: CGFloat = (j+index).isMultiple(of:3) ? 0.24 : 0.34
                     guard let gradient = CGGradient(colorsSpace:cs,
@@ -972,7 +973,7 @@ enum DimensionalLiquidPreview {
                     cg.saveGState()
                     cg.translateBy(x:point.x,y:point.y)
                     cg.rotate(by:atan2(dy,dx))
-                    cg.scaleBy(x:tangent,y:reach)
+                    cg.scaleBy(x:tangent,y:reach*0.72)
                     cg.drawRadialGradient(gradient,startCenter:.zero,startRadius:0,
                                           endCenter:.zero,endRadius:1,options:[])
                     cg.restoreGState()
