@@ -8,6 +8,7 @@ on:
       - 'OutpostZero/world2_room01_authored.png'
       - 'OutpostZero/AuthoredRoomLandscape.swift'
       - 'OutpostZero/AuthoredRoomGeometry.swift'
+      - 'OutpostZero/ToxicRoomOneMap.swift'
       - 'tests/AuthoredRoomGeometryTests.swift'
       - 'OutpostZero/OutpostScene.swift'
       - 'OutpostZero/WorldOneEnvironment*.swift'

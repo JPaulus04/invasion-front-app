@@ -46,39 +46,41 @@ def capture_verified_screenshot(device, path):
 
 
 def capture_authored_pilot(device, output):
-    """Capture only the real Room 1 presentation, independently of boss tests."""
-    pilot_log = output / "authored-pilot.log"
-    stderr = output / "authored-pilot-stderr.log"
-    failure = None
-    try:
-        command("xcrun", "simctl", "launch",
-                f"--stdout={pilot_log}", f"--stderr={stderr}",
-                device, BUNDLE, "-captureAuthoredRoomPilot", timeout=90)
-    except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
-        failure = exc
-    # A simctl timeout does not prove the app never launched. Observe the
-    # original process and preserve its evidence; never blindly relaunch.
-    try:
-        wait_for_log(pilot_log, lambda log: "[AUTHORED PILOT READY]" in log, timeout=60)
-    except AssertionError as exc:
-        if stderr.exists():
-            print(stderr.read_text(errors="replace")[-4000:], flush=True)
-        raise exc from failure
-    path = output / "authored-pilot-room01.png"
-    capture_verified_screenshot(device, path)
-    # A compact copy in CI logs allows visual review even when the connector
-    # can list binary artifacts but cannot retrieve their image bytes.
+    """Capture real mapped Room 1 fixture states; no campaign replay."""
     import base64
     import io
-    with Image.open(path) as im:
-        im = im.convert("RGB")
-        im.thumbnail((500, 750))
-        encoded_image = io.BytesIO()
-        im.save(encoded_image, format="JPEG", quality=85)
-    encoded = base64.b64encode(encoded_image.getvalue()).decode("ascii")
-    for start in range(0, len(encoded), 1600):
-        print("AUTHORED_SIM_THUMB " + encoded[start:start+1600], flush=True)
-    print("Room 1 frozen presentation captured; collision unverified", flush=True)
+    for index, state in enumerate(("overview", "entry", "collision", "acid", "gate")):
+        pilot_log = output / f"authored-pilot-{state}.log"
+        stderr = output / f"authored-pilot-{state}-stderr.log"
+        args = ["xcrun", "simctl", "launch"]
+        if index:
+            args.append("--terminate-running-process")
+        args.extend([f"--stdout={pilot_log}", f"--stderr={stderr}", device,
+                     BUNDLE, "-captureAuthoredRoomPilot", f"-authoredPilotState={state}"])
+        if state == "overview":
+            args.append("-authoredPilotOverview")
+        failure = None
+        try:
+            command(*args, timeout=90)
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+            failure = exc
+        try:
+            wait_for_log(pilot_log, lambda log: f"[AUTHORED PILOT READY] state={state}" in log, timeout=60)
+        except AssertionError as exc:
+            if stderr.exists():
+                print(stderr.read_text(errors="replace")[-4000:], flush=True)
+            raise exc from failure
+        path = output / f"authored-pilot-{state}.png"
+        capture_verified_screenshot(device, path)
+        with Image.open(path) as im:
+            im = im.convert("RGB")
+            im.thumbnail((500, 750))
+            buf = io.BytesIO()
+            im.save(buf, format="JPEG", quality=85)
+        encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+        for start in range(0, len(encoded), 1600):
+            print(f"AUTHORED_SIM_THUMB {state} " + encoded[start:start+1600], flush=True)
+        print(f"Room 1 {state} runtime fixture captured", flush=True)
 
 
 def run_encounters(device, output):
