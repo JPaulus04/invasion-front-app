@@ -7,6 +7,8 @@ on:
       - 'OutpostZero/ArtAssets/world[234]_*.png'
       - 'OutpostZero/world2_room01_authored.png'
       - 'OutpostZero/AuthoredRoomLandscape.swift'
+      - 'OutpostZero/AuthoredRoomGeometry.swift'
+      - 'tests/AuthoredRoomGeometryTests.swift'
       - 'OutpostZero/OutpostScene.swift'
       - 'OutpostZero/WorldOneEnvironment*.swift'
       - 'OutpostZero/WorldShowcase.swift'
@@ -70,6 +72,10 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
+      - name: Test shared authored coordinate geometry
+        run: |
+          swiftc OutpostZero/AuthoredRoomGeometry.swift tests/AuthoredRoomGeometryTests.swift -o "$RUNNER_TEMP/authored-room-geometry"
+          "$RUNNER_TEMP/authored-room-geometry"
       - name: Build Debug simulator app
         run: |
           set -eo pipefail
