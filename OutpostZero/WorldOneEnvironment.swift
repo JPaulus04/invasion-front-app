@@ -204,6 +204,76 @@ enum AuthoredEnvironmentRenderer {
         }
     }
 
+    /// A terrain-led, textured shelf connecting the actual exterior scenery.
+    /// One bounded raster per room; no physics or gameplay changes.
+    static func installContinuousMaterialBank(bounds: CGRect, in root: SKNode,
+                                              material: SKTexture?) {
+        guard let material else { return }
+        let props = root.children.compactMap { $0 as? SKSpriteNode }.filter {
+            ($0.name ?? "").hasPrefix("unifiedScenery_") && !bounds.contains($0.position)
+        }
+        guard !props.isEmpty else { return }
+        let padding: CGFloat = 180
+        let canvas = bounds.insetBy(dx: -padding, dy: -padding)
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = false
+        format.scale = min(1, 768/max(1,max(canvas.width,canvas.height)))
+        let art = UIImage(cgImage: material.cgImage())
+        let image = UIGraphicsImageRenderer(size: canvas.size, format: format).image { context in
+            let cg = context.cgContext
+            let cs = CGColorSpaceCreateDeviceRGB()
+            guard let fade = CGGradient(colorsSpace: cs,
+                colors: [UIColor.white.withAlphaComponent(0.48).cgColor,
+                         UIColor.white.withAlphaComponent(0.25).cgColor,
+                         UIColor.clear.cgColor] as CFArray,
+                locations: [0,0.55,1]) else { return }
+            // Build a single feathered mask along actual landmark runs.
+            func stamp(_ p: CGPoint, _ radius: CGFloat) {
+                cg.saveGState()
+                cg.translateBy(x: p.x-canvas.minX,y: canvas.maxY-p.y)
+                cg.drawRadialGradient(fade,startCenter:.zero,startRadius:0,
+                                      endCenter:.zero,endRadius:radius,options:[])
+                cg.restoreGState()
+            }
+            func edge(_ p: CGPoint) -> Int {
+                if p.x < bounds.minX { return 0 }
+                if p.x > bounds.maxX { return 1 }
+                return p.y < bounds.minY ? 2 : 3
+            }
+            for side in 0..<4 {
+                let group = props.filter { edge($0.position) == side }.sorted {
+                    side < 2 ? $0.position.y < $1.position.y : $0.position.x < $1.position.x
+                }
+                for prop in group {
+                    stamp(prop.position,min(92,max(38,prop.size.width*0.65)))
+                }
+                for (a,b) in zip(group,group.dropFirst()) {
+                    let dx = b.position.x-a.position.x, dy = b.position.y-a.position.y
+                    let distance = hypot(dx,dy)
+                    guard distance <= 220 else { continue }
+                    let steps = max(1,Int(ceil(distance/24)))
+                    for i in 0...steps {
+                        let t = CGFloat(i)/CGFloat(steps)
+                        stamp(CGPoint(x:a.position.x+dx*t,y:a.position.y+dy*t),42)
+                    }
+                }
+            }
+            // Existing biome ground art supplies texture through the mask.
+            let tile: CGFloat = 128
+            for y in stride(from: CGFloat(0), to: canvas.height, by: tile) {
+                for x in stride(from: CGFloat(0), to: canvas.width, by: tile) {
+                    art.draw(in: CGRect(x:x,y:y,width:tile,height:tile),blendMode:.sourceIn,alpha:1)
+                }
+            }
+        }
+        let bank = SKSpriteNode(texture: SKTexture(image:image))
+        bank.name = "continuousBiomeMaterialBank"
+        bank.size = canvas.size
+        bank.position = CGPoint(x:canvas.midX,y:canvas.midY)
+        bank.zPosition = -17.1
+        root.addChild(bank)
+    }
+
     /// Connected, feathered environmental beds are a presentation layer over
     /// the approved tiled art, not new terrain, obstacles, or hazard patches.
     /// One bounded raster per room; the original floor remains visible.
@@ -696,6 +766,8 @@ enum ToxicEnvironment {
                 position: prop.position, size: prop.size, anchorY: prop.anchorY,
                 bounds: plan.bounds, in: root, texture: texture)
         }
+        AuthoredEnvironmentRenderer.installContinuousMaterialBank(bounds: plan.bounds, in: root,
+            material: texture(plan.materialNames[plan.variant(column: 0, row: 0)]))
         AuthoredEnvironmentRenderer.connectBiomeFoundations(bounds: plan.bounds, in: root)
         return root
     }
@@ -1338,6 +1410,8 @@ enum FrostEnvironment {
                 zPosition: -12.2, in: root, lowProfile: true)
             root.addChild(sprite)
         }
+        AuthoredEnvironmentRenderer.installContinuousMaterialBank(bounds: plan.bounds, in: root,
+            material: texture(FrostEnvironmentPlan.materials[plan.variant(column: 0,row: 0)]))
         AuthoredEnvironmentRenderer.connectBiomeFoundations(bounds: plan.bounds, in: root)
         return root
     }
@@ -1390,6 +1464,8 @@ enum IronEnvironment {
                 rotation: sprite.zRotation, mirrored: sprite.xScale < 0, lowProfile: true)
             root.addChild(sprite)
         }
+        AuthoredEnvironmentRenderer.installContinuousMaterialBank(bounds: plan.bounds, in: root,
+            material: texture(IronEnvironmentPlan.materials[plan.variant(column: 0,row: 0)]))
         AuthoredEnvironmentRenderer.connectBiomeFoundations(bounds: plan.bounds, in: root)
         return root
     }
