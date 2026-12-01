@@ -165,8 +165,11 @@ struct ToxicRoomMap {
         private func links(radius: CGFloat) -> [[Int]] {
             if let cached = linksByRadius[radius] { return cached }
             var result = Array(repeating: [Int](), count: anchors.count)
-            for i in anchors.indices {
-                let near = orderedAnchors(near: anchors[i]).prefix(13)
+            let usable = Set(anchors.indices.filter {
+                !TerrainHazards.blocksMovement(anchors[$0], patches: solids, radius: radius)
+            })
+            for i in anchors.indices where usable.contains(i) {
+                let near = orderedAnchors(near: anchors[i]).lazy.filter { usable.contains($0) }.prefix(13)
                 for j in near where j != i && !result[i].contains(j) {
                     if clear(anchors[i], anchors[j], radius: radius) {
                         result[i].append(j)
@@ -187,7 +190,11 @@ struct ToxicRoomMap {
             let origins = orderedAnchors(near: start)
             let destinations = orderedAnchors(near: target)
             let ends = Set(destinations.lazy.filter { self.clear(self.anchors[$0], target, radius: radius) }.prefix(4))
-            var queue = Array(origins.lazy.filter { self.clear(start, self.anchors[$0], radius: radius) }.prefix(4))
+            var queue = Array(origins.lazy.filter {
+                self.distanceSquared(start, self.anchors[$0]) > 9 &&
+                    self.clear(start, self.anchors[$0], radius: radius)
+            }.prefix(4))
+            guard !ends.isEmpty, !queue.isEmpty else { return nil }
             var firstStep = Dictionary(uniqueKeysWithValues: queue.map { ($0, $0) })
             var cursor = 0
             while cursor < queue.count {
