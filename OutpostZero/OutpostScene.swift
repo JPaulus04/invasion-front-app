@@ -7763,10 +7763,10 @@ final class OutpostScene: SKScene {
         if authoredPilotLive {
             if wave == 2 {
                 precondition(worldMapIndex == WorldTwoCampaign.world && phase == .playing &&
-                    authoredToxicRoom == nil &&
-                    zoneScenery.childNode(withName: "authoredRoomLandscape") == nil &&
+                    authoredToxicRoom?.landscape.asset == "world2_pump_station" &&
+                    zoneScenery.childNode(withName: "authoredRoomLandscape") != nil &&
                     playtestEnemiesDefeated > 0 && playtestMovementDistance > 25,
-                    "Room 1 must clear through combat and transition to the ordinary Room 2 renderer")
+                    "Room 1 must clear through combat and load Room 2's authored landscape")
                 print("[AUTHORED LIVE] completed room=1 entered=2 kills=\(playtestEnemiesDefeated) movement=\(Int(playtestMovementDistance)) health=\(health)")
                 fflush(stdout)
                 holdDefenseQAScreenshot = true
