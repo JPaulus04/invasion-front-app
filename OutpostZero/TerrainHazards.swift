@@ -41,6 +41,9 @@ enum TerrainHazards {
             if kind == .rubble && outline.isEmpty {
                 return frame.insetBy(dx: -margin, dy: -margin).contains(point)
             }
+            guard point.x >= frame.minX - margin, point.x <= frame.maxX + margin,
+                  point.y >= frame.minY - margin, point.y <= frame.maxY + margin
+            else { return false }
             let local = CGPoint(x: point.x - frame.midX,
                                 y: point.y - frame.midY)
             if collisionPath.contains(local) { return true }

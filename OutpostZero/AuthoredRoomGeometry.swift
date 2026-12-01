@@ -21,14 +21,18 @@ struct AuthoredRoomGeometry {
 
     /// Presentation only: keep the same traced world coordinates while filling
     /// the playable viewport vertically. Only the explicit QA overview fits all art.
-    func camera(viewport: CGRect, pilot: CGPoint, overview: Bool) -> (scale: CGFloat, offset: CGPoint) {
+    func camera(viewport: CGRect, pilot: CGPoint, overview: Bool, referenceHeight: CGFloat? = nil) -> (scale: CGFloat, offset: CGPoint) {
         let zoom = overview ? min(viewport.height / frame.height, viewport.width / frame.width) :
-            viewport.height / frame.height
+            viewport.height / (referenceHeight ?? frame.height)
         let x = frame.width * zoom <= viewport.width
             ? viewport.midX - frame.midX * zoom
             : min(max(viewport.midX - pilot.x * zoom, viewport.maxX - frame.maxX * zoom),
                   viewport.minX - frame.minX * zoom)
-        return (zoom, CGPoint(x: x, y: viewport.midY - frame.midY * zoom))
+        let y = frame.height * zoom <= viewport.height
+            ? viewport.midY - frame.midY * zoom
+            : min(max(viewport.midY - pilot.y * zoom, viewport.maxY - frame.maxY * zoom),
+                  viewport.minY - frame.minY * zoom)
+        return (zoom, CGPoint(x: x, y: y))
     }
 
     func worldPoint(_ uv: CGPoint) -> CGPoint {

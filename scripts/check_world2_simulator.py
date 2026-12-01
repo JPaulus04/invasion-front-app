@@ -115,6 +115,31 @@ def capture_authored_pilot(device, output):
         print(f"Room 1 {state} runtime fixture captured", flush=True)
 
 
+def capture_authored_campaign(device, output):
+    """Capture every authored floor at gameplay scale, including survival camera travel."""
+    failures = []
+    fixtures = [(floor, False) for floor in range(1, 31)]
+    fixtures.extend((floor, True) for floor in (5, 11, 17))
+    for floor, far_side in fixtures:
+        name = f"authored-floor-{floor:02d}" + ("-far-side" if far_side else "")
+        log = output / f"{name}.log"
+        stderr = output / f"{name}-stderr.log"
+        args = ["xcrun", "simctl", "launch", "--terminate-running-process",
+                f"--stdout={log}", f"--stderr={stderr}", device, BUNDLE,
+                f"-captureToxicAuthoredFloor={floor}"]
+        if far_side:
+            args.append("-toxicCaptureFarSide")
+        try:
+            command(*args, timeout=40)
+            wait_for_log(log, lambda t: f"[TOXIC AUTHORED READY] floor={floor} " in t, timeout=15)
+            capture_verified_screenshot(device, output / f"{name}.png")
+            print(f"{name}: captured", flush=True)
+        except (AssertionError, subprocess.SubprocessError) as exc:
+            failures.append(name)
+            print(f"::error::{name}: {exc}", flush=True)
+    assert not failures, f"Unverified authored fixtures: {failures}"
+
+
 def run_encounters(device, output):
     encounters = [
         (10, "corrosionravager", r"sweep.*charge"),
@@ -159,4 +184,5 @@ if __name__ == "__main__":
             if live_failure is not None:
                 raise live_failure
         else:
+            capture_authored_campaign(device, output)
             run_encounters(device, output)

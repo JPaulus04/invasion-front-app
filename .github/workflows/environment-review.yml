@@ -9,6 +9,8 @@ on:
       - 'OutpostZero/AuthoredRoomLandscape.swift'
       - 'OutpostZero/AuthoredRoomGeometry.swift'
       - 'OutpostZero/ToxicRoomOneMap.swift'
+      - 'OutpostZero/ToxicRoomMap.swift'
+      - 'OutpostZero/ToxicLandscapes/**'
       - 'tests/AuthoredRoomGeometryTests.swift'
       - 'tests/ToxicRoomOneMapTests.swift'
       - 'OutpostZero/OutpostScene.swift'
@@ -118,7 +120,7 @@ jobs:
   world2:
     if: github.event_name != 'workflow_dispatch' || inputs.world == 'toxic' || inputs.world == 'all'
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     steps:
@@ -131,10 +133,12 @@ jobs:
         run: |
           set -eo pipefail
           brew install xcodegen
-          python3 -m pip install --break-system-packages 'Pillow>=11'
+          python3 -m pip install --break-system-packages 'Pillow>=11' 'shapely>=2,<3'
           python3 scripts/generate_icon.py
           xcodegen generate
           xcodebuild -project OutpostZero.xcodeproj -scheme OutpostZero -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO COMPRESS_PNG_FILES=NO STRIP_PNG_TEXT=NO build | tee world2-build.log
+      - name: Verify all World 2 assets and mapped geometry
+        run: python3 scripts/check_build342_toxic_maps.py DerivedData/Build/Products/Debug-iphonesimulator/OutpostZero.app
       - name: Run focused simulator encounters
         run: |
           set -o pipefail

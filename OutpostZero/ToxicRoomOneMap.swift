@@ -71,13 +71,19 @@ enum ToxicRoomOneMap {
     static func waypoint(in landscape: AuthoredRoomLandscape, from start: CGPoint,
                          to target: CGPoint, radius: CGFloat,
                          patches: [TerrainHazards.Patch]) -> CGPoint? {
+        route(from: start, to: target, radius: radius, patches: patches,
+              via: navigation.map { landscape.worldPoint($0) })
+    }
+
+    static func route(from start: CGPoint, to target: CGPoint, radius: CGFloat,
+                      patches: [TerrainHazards.Patch], via anchors: [CGPoint]) -> CGPoint? {
         func clear(_ a: CGPoint, _ b: CGPoint) -> Bool {
             TerrainHazards.extractionApproachIsClear(from: a, to: b, patches: patches,
                                                      collisionRadius: radius)
         }
         if clear(start,target) { return target }
-        let nodes = [start] + navigation.map { landscape.worldPoint($0) } + [target]
-        let end = nodes.count-1
+        let nodes = [start, target] + anchors
+        let end = 1
         var queue = [0], seen: Set<Int> = [0], first: [Int:Int] = [:]
         while !queue.isEmpty {
             let i = queue.removeFirst()
