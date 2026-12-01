@@ -2770,7 +2770,7 @@ final class OutpostScene: SKScene {
                 height: max(160, size.height - max(16, view?.safeAreaInsets.top ?? 0) - 72))
             let presentation = room.landscape.geometry.camera(viewport: viewport, pilot: pilot.position,
                 overview: ProcessInfo.processInfo.arguments.contains("-authoredPilotOverview"),
-                referenceHeight: room.isSurvival ? ToxicRoomOneMap.worldFrame.height : nil)
+                referenceHeight: room.isSurvival ? ToxicRoomOneMap.worldFrame.height * 1.25 : nil)
             arena.setScale(presentation.scale)
             target = presentation.offset
         } else if expandedArenaPreview {

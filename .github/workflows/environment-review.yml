@@ -30,11 +30,11 @@ on:
         default: toxic
         options: [pilot, toxic, toxic-performance, frost, iron, hazards, all]
       floors:
-        description: Toxic floor range to capture
+        description: Toxic floors or ranges to capture
         type: string
         default: '1-30'
 concurrency:
-  group: environment-review-${{ github.ref }}-${{ inputs.world }}
+  group: environment-review-${{ github.ref }}-${{ inputs.world }}-${{ inputs.floors }}
   cancel-in-progress: true
 jobs:
   authored-pilot-source:

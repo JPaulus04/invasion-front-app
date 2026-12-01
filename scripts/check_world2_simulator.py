@@ -196,9 +196,16 @@ if __name__ == "__main__":
     mode.add_argument("--performance-only", action="store_true")
     parser.add_argument("--floors", default="1-30")
     args = parser.parse_args()
-    start, end = map(int, args.floors.split("-"))
-    if not 1 <= start <= end <= 30:
-        parser.error("--floors must be a range within 1-30")
+    floors = set()
+    try:
+        for item in args.floors.split(","):
+            start, _, end = item.partition("-")
+            first, last = int(start), int(end or start)
+            if not 1 <= first <= last <= 30:
+                raise ValueError(item)
+            floors.update(range(first, last + 1))
+    except ValueError:
+        parser.error("--floors must list floors or ranges within 1-30")
     output = Path("authored-pilot-review" if args.pilot_only else "world2-review").resolve()
     output.mkdir(exist_ok=True)
     with focused_simulator("authored-pilot" if args.pilot_only else "world2", output) as device:
@@ -217,5 +224,5 @@ if __name__ == "__main__":
         elif args.performance_only:
             measure_authored_survival(device, output)
         else:
-            capture_authored_campaign(device, output, range(start, end + 1))
+            capture_authored_campaign(device, output, sorted(floors))
             run_encounters(device, output)
