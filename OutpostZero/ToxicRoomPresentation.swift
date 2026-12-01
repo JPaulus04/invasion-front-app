@@ -71,7 +71,15 @@ struct ToxicRoomPresentation {
                 max(texture2D(u_texture, uv + dx).a, texture2D(u_texture, uv - dx).a),
                 max(texture2D(u_texture, uv + dy).a, texture2D(u_texture, uv - dy).a));
             vec4 painted = SKDefaultShading();
-            float edge = max(coverage - texture2D(u_texture, uv).a, 0.0) * v_color_mix.a;
+            float alpha = texture2D(u_texture, uv).a;
+            float inner = min(
+                min(texture2D(u_texture, uv + dx).a, texture2D(u_texture, uv - dx).a),
+                min(texture2D(u_texture, uv + dy).a, texture2D(u_texture, uv - dy).a));
+            float edge = max(coverage - alpha, 0.0) * v_color_mix.a;
+            // Reinforce the inner silhouette even when the sprite quad has
+            // little transparent padding. Preserve the interior illustration.
+            float rim = clamp(alpha - inner, 0.0, 1.0);
+            painted.rgb *= 1.0 - 0.30 * rim;
             gl_FragColor = painted + vec4(vec3(0.025, 0.018, 0.012) * edge, edge);
         }
         """)
