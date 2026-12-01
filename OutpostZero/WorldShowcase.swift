@@ -107,8 +107,23 @@ enum WorldShowcase {
         }
         let ground = polygon(outline, color: tint)
         root.addChild(ground)
+        let toxicArt = world == WorldTwoCampaign.world ? texture(ToxicRoomOneMap.asset) : nil
+        if let toxicArt {
+            let surface = SKCropNode()
+            surface.name = "toxicSelectorLandscape"
+            surface.maskNode = polygon(outline, color: .white)
+            let sprite = SKSpriteNode(texture: toxicArt)
+            let art = toxicArt.size()
+            let shape = ground.frame
+            let scale = max(shape.width / art.width, shape.height / art.height)
+            sprite.size = CGSize(width: art.width * scale, height: art.height * scale)
+            sprite.position = CGPoint(x: shape.midX, y: shape.midY)
+            surface.addChild(sprite)
+            surface.zPosition = 0.1
+            root.addChild(surface)
+        }
         // Discrete raised terraces, not perspective applied to a rectangle.
-        for i in 0..<3 {
+        for i in 0..<3 where toxicArt == nil {
             let x = CGFloat(i - 1) * 92
             let shelf = polygon([CGPoint(x:x-37,y:20),CGPoint(x:x-12,y:39),
                 CGPoint(x:x+34,y:25),CGPoint(x:x+27,y:11),CGPoint(x:x-11,y:4)],
@@ -172,7 +187,7 @@ enum WorldShowcase {
              SKColor(red:0.67,green:0.86,blue:0.96,alpha:1))
         ]
         let palette = skylineColors[world % skylineColors.count]
-        for index in 0..<7 {
+        for index in 0..<7 where toxicArt == nil {
             let x = CGFloat(index - 3) * 43 + CGFloat(index % 2) * 9
             let y: CGFloat = 23 + CGFloat((index * 11) % 23)
             let tall = CGFloat(18 + (index * 13) % 28)
@@ -196,7 +211,7 @@ enum WorldShowcase {
         rim.lineWidth = 2.4
         rim.zPosition = 0.18
         root.addChild(rim)
-        for index in 0..<13 {
+        for index in 0..<13 where toxicArt == nil {
             let x = CGFloat((index * 67) % 260) - 130
             let y = CGFloat((index * 31) % 92) - 47
             let pebble = SKShapeNode(ellipseOf: CGSize(width:CGFloat(5+index%4*3),height:CGFloat(2+index%3*2)))
@@ -211,7 +226,7 @@ enum WorldShowcase {
         let structures: [(CGFloat, CGFloat, CGFloat)] = [
             (-94, 39, 0.88), (91, 35, 1.12)
         ]
-        for (x, y, factor) in structures {
+        for (x, y, factor) in structures where toxicArt == nil {
             let monument = SKNode()
             monument.position = CGPoint(x: x, y: y)
             monument.zPosition = 1.1

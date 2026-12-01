@@ -3510,7 +3510,6 @@ final class OutpostScene: SKScene {
         // Never display the lava or void concept as an unrelated playable world.
         let islandAssets: [Int: String] = [
             0: "world_forest_island",
-            1: "world_toxic_island",
             2: "world_iron_island",
             3: "world_ice_island",
             4: "world_lava_island",
@@ -8180,6 +8179,10 @@ final class OutpostScene: SKScene {
             validateHubNavigation()
             precondition(overlay.childNode(withName: "worldDiorama") != nil &&
                          overlayButtons["start"] != nil)
+            if worldMapIndex == WorldTwoCampaign.world {
+                precondition(overlay.childNode(withName: "worldDiorama")?
+                    .childNode(withName: "toxicSelectorLandscape") != nil)
+            }
         } else {
             wave = room - 1
             gateUnlocked = true

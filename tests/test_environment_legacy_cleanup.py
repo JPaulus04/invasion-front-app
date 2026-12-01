@@ -38,9 +38,12 @@ class EnvironmentLegacyCleanupTests(unittest.TestCase):
     def test_device_feedback_routes_and_preview(self):
         source = (ROOT / "OutpostZero" / "OutpostScene.swift").read_text()
         hub = source.split("let islandAssets:", 1)[1].split("overlayText((unlocked", 1)[0]
-        for mapping in ('0: "world_forest_island"', '1: "world_toxic_island"', '2: "world_iron_island"', '3: "world_ice_island"'):
+        for mapping in ('0: "world_forest_island"', '2: "world_iron_island"', '3: "world_ice_island"'):
             self.assertIn(mapping, hub)
         self.assertIn("productionImage(named: assetName)", hub)
+        self.assertNotIn("world_toxic_island", hub)
+        showcase = (ROOT / "OutpostZero" / "WorldShowcase.swift").read_text()
+        self.assertIn("texture(ToxicRoomOneMap.asset)", showcase)
         self.assertIn("dimensions.width*factor, height: dimensions.height*factor", hub)
         self.assertGreater(hub.index("WorldShowcase.island"), hub.index("} else {"))
         preview = source.split('"-previewDimensionalHazards"', 1)[1].split("#endif", 1)[0]
