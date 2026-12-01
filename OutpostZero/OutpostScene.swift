@@ -2761,10 +2761,10 @@ final class OutpostScene: SKScene {
             target = WorldOneFraming.offset(pilot: cameraTarget, room: roomBounds,
                 size: size, safeTop: safeTop, safeBottom: safeBottom, horizontalMargin: 84)
         } else if let room = authoredToxicRoom {
-            // Cover through the home-indicator area and tuck the north edge
-            // behind the HUD backing, without enlarging the playable world.
+            // Fill the complete scene behind the transparent HUD. The HUD
+            // safe area affects controls, not the authored terrain coverage.
             let viewport = CGRect(x: 0, y: 0, width: size.width,
-                height: max(160, size.height - max(16, view?.safeAreaInsets.top ?? 0) - 72))
+                height: max(160, size.height))
             let referenceHeight = room.isSurvival ? ToxicRoomOneMap.worldFrame.height * 1.25
                 : room.landscape.frame.height
             let visibleWidth = viewport.width * referenceHeight / viewport.height
