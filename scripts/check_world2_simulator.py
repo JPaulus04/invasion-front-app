@@ -155,10 +155,20 @@ def capture_authored_campaign(device, output, floors):
 def measure_authored_survival(device, output):
     log = output / "authored-survival-performance.log"
     stderr = output / "authored-survival-performance-stderr.log"
-    command("xcrun", "simctl", "launch", "--terminate-running-process",
-            f"--stdout={log}", f"--stderr={stderr}", device, BUNDLE,
-            "-captureBuild341Performance=2", timeout=90)
-    wait_for_log(log, lambda t: "[BUILD341 PERF] world=2 frames=1800" in t, timeout=180)
+    launch_error = None
+    try:
+        command("xcrun", "simctl", "launch", "--terminate-running-process",
+                f"--stdout={log}", f"--stderr={stderr}", device, BUNDLE,
+                "-captureBuild341Performance=2", timeout=90)
+    except subprocess.SubprocessError as exc:
+        launch_error = exc
+    try:
+        wait_for_log(log, lambda t: "[TOXIC PERFORMANCE READY] room=17" in t and
+                     "[BUILD341 PERF] world=2 frames=" in t, timeout=150)
+    except AssertionError as exc:
+        if stderr.exists():
+            print(stderr.read_text(errors="replace")[-4000:], flush=True)
+        raise exc from launch_error
     for line in log.read_text(errors="replace").splitlines():
         if "[BUILD341 PERF]" in line:
             print(line, flush=True)

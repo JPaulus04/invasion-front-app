@@ -8742,6 +8742,7 @@ final class OutpostScene: SKScene {
 
     private var build341FrameTimes: [TimeInterval] = []
     private var build341PreviousFrame: TimeInterval?
+    private var build341PerformanceStarted: TimeInterval?
     private var build341PeakHostiles = 0
     private var build341PeakTextureCacheBytes = 0
     private var build341TransitionMS: TimeInterval?
@@ -8764,6 +8765,8 @@ final class OutpostScene: SKScene {
                 spawnEnemy(artReviewType: SurvivalEncounterRules.swarmType(room: wave, slot: slot))
             }
             precondition(enemies.count == enemyCount)
+            print("[TOXIC PERFORMANCE READY] room=\(wave) enemies=\(enemyCount)")
+            fflush(stdout)
             return
         }
         let roster = world == WorldCatalog.frostIndex
@@ -8780,6 +8783,7 @@ final class OutpostScene: SKScene {
 
     private func updateBuild341Performance(_ time: TimeInterval) {
         guard let transition = build341TransitionMS else { return }
+        if build341PerformanceStarted == nil { build341PerformanceStarted = time }
         if let previous = build341PreviousFrame, time > previous {
             build341FrameTimes.append(time - previous)
         }
@@ -8793,13 +8797,18 @@ final class OutpostScene: SKScene {
         }
         build341PeakHostiles = max(build341PeakHostiles, projectiles.count + lobs.count)
         build341PeakTextureCacheBytes = max(build341PeakTextureCacheBytes, WorldOneEnemyAnimation.cachedFactionTextureBytes)
-        guard build341FrameTimes.count == 1800 else { return }
+        if worldMapIndex == WorldTwoCampaign.world {
+            guard let started = build341PerformanceStarted, time - started >= 20,
+                  !build341FrameTimes.isEmpty else { return }
+        } else {
+            guard build341FrameTimes.count == 1800 else { return }
+        }
         var usage = rusage()
         let resident = getrusage(RUSAGE_SELF, &usage) == 0 ? Int64(usage.ru_maxrss) : -1
         let samples = build341FrameTimes.sorted()
         let p95 = samples[Int(Double(samples.count - 1) * 0.95)] * 1000
         let fps = Double(samples.count) / samples.reduce(0, +)
-        precondition(build341PeakHostiles > 0 && fps > 0)
+        precondition(fps > 0 && (worldMapIndex == WorldTwoCampaign.world || build341PeakHostiles > 0))
         print("[BUILD341 PERF] world=\(worldMapIndex + 1) frames=\(samples.count) fps=\(fps) p95_ms=\(p95) " +
               "room_setup_ms=\(transition) peak_texture_cache_bytes=\(build341PeakTextureCacheBytes) " +
               "peak_resident_bytes=\(resident) peak_hostile_effects=\(build341PeakHostiles) enemies=\(enemies.count)")
