@@ -2765,7 +2765,8 @@ final class OutpostScene: SKScene {
             // safe area affects controls, not the authored terrain coverage.
             let viewport = CGRect(x: 0, y: 0, width: size.width,
                 height: max(160, size.height))
-            let referenceHeight = room.isSurvival ? ToxicRoomOneMap.worldFrame.height * 1.25
+            // Preserve the expanded arena while showing more source pixels per viewport.
+            let referenceHeight = room.isSurvival ? ToxicRoomOneMap.worldFrame.height * 1.60
                 : room.landscape.frame.height
             let visibleWidth = viewport.width * referenceHeight / viewport.height
             let lead = room.presentation?.cameraLead(
