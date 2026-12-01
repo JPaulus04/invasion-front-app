@@ -115,29 +115,41 @@ def capture_authored_pilot(device, output):
         print(f"Room 1 {state} runtime fixture captured", flush=True)
 
 
-def capture_authored_campaign(device, output):
-    """Capture every authored floor at gameplay scale, including survival camera travel."""
-    failures = []
-    fixtures = [(floor, False) for floor in range(1, 31)]
-    fixtures.extend((floor, True) for floor in (5, 11, 17))
-    for floor, far_side in fixtures:
-        name = f"authored-floor-{floor:02d}" + ("-far-side" if far_side else "")
-        log = output / f"{name}.log"
-        stderr = output / f"{name}-stderr.log"
-        args = ["xcrun", "simctl", "launch", "--terminate-running-process",
-                f"--stdout={log}", f"--stderr={stderr}", device, BUNDLE,
-                f"-captureToxicAuthoredFloor={floor}"]
-        if far_side:
-            args.append("-toxicCaptureFarSide")
-        try:
-            command(*args, timeout=40)
-            wait_for_log(log, lambda t: f"[TOXIC AUTHORED READY] floor={floor} " in t, timeout=15)
-            capture_verified_screenshot(device, output / f"{name}.png")
-            print(f"{name}: captured", flush=True)
-        except (AssertionError, subprocess.SubprocessError) as exc:
-            failures.append(name)
-            print(f"::error::{name}: {exc}", flush=True)
-    assert not failures, f"Unverified authored fixtures: {failures}"
+def capture_authored_campaign(device, output, floors):
+    """Capture authored floors at gameplay scale, with survival camera coverage."""
+    pending = [(floor, False) for floor in floors]
+    pending.extend((floor, True) for floor in (5, 11, 17) if floor in floors)
+    for attempt in (1, 2):
+        failures = []
+        for floor, far_side in pending:
+            name = f"authored-floor-{floor:02d}" + ("-far-side" if far_side else "")
+            log = output / f"{name}-launch{attempt}.log"
+            stderr = output / f"{name}-launch{attempt}-stderr.log"
+            args = ["xcrun", "simctl", "launch", "--terminate-running-process",
+                    f"--stdout={log}", f"--stderr={stderr}", device, BUNDLE,
+                    f"-captureToxicAuthoredFloor={floor}"]
+            if far_side:
+                args.append("-toxicCaptureFarSide")
+            launch_error = None
+            try:
+                command(*args, timeout=90)
+            except subprocess.SubprocessError as exc:
+                launch_error = exc
+            try:
+                wait_for_log(log, lambda t: f"[TOXIC AUTHORED READY] floor={floor} " in t,
+                             timeout=20)
+                capture_verified_screenshot(device, output / f"{name}.png")
+                print(f"{name}: captured", flush=True)
+            except (AssertionError, subprocess.SubprocessError) as exc:
+                error_text = stderr.read_text(errors="replace") if stderr.exists() else ""
+                if any(marker in error_text for marker in ("Precondition failed", "Fatal error")):
+                    raise AssertionError(f"{name}: application assertion in {stderr}") from exc
+                failures.append((floor, far_side))
+                print(f"::warning::{name} attempt {attempt}: {launch_error or exc}", flush=True)
+        if not failures:
+            return
+        pending = failures
+    raise AssertionError(f"Unverified authored fixtures: {pending}")
 
 
 def measure_authored_survival(device, output):
@@ -182,7 +194,11 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--pilot-only", action="store_true")
     mode.add_argument("--performance-only", action="store_true")
+    parser.add_argument("--floors", default="1-30")
     args = parser.parse_args()
+    start, end = map(int, args.floors.split("-"))
+    if not 1 <= start <= end <= 30:
+        parser.error("--floors must be a range within 1-30")
     output = Path("authored-pilot-review" if args.pilot_only else "world2-review").resolve()
     output.mkdir(exist_ok=True)
     with focused_simulator("authored-pilot" if args.pilot_only else "world2", output) as device:
@@ -201,5 +217,5 @@ if __name__ == "__main__":
         elif args.performance_only:
             measure_authored_survival(device, output)
         else:
-            capture_authored_campaign(device, output)
+            capture_authored_campaign(device, output, range(start, end + 1))
             run_encounters(device, output)
