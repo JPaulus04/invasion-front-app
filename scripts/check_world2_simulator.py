@@ -19,9 +19,10 @@ def wait_for_log(path, check, timeout=45):
     raise AssertionError(f"Missing expected simulator events in {path}\n{log}")
 
 
-def capture_verified_screenshot(device, path):
+def capture_verified_screenshot(device, path, *, battlefield=False):
     """Retry a failed read-only capture on the same running encounter."""
-    for attempt in (1, 2):
+    max_attempts = 4 if battlefield else 2
+    for attempt in range(1, max_attempts + 1):
         candidate = path.with_name(f"{path.stem}-attempt{attempt}.png")
         try:
             command("xcrun", "simctl", "io", device, "screenshot",
@@ -35,9 +36,14 @@ def capture_verified_screenshot(device, path):
                 colors = image.convert("RGB").resize((120, 200)).getcolors(24000)
                 if not colors or len(colors) <= 200:
                     raise ValueError("Screenshot has no usable rendered surface")
+                if battlefield:
+                    frame = image.convert("RGB").resize((120, 240))
+                    bands = (frame.crop((6, 75, 114, 108)), frame.crop((6, 155, 114, 221)))
+                    if min(band.entropy() for band in bands) < 5:
+                        raise ValueError("Gameplay has not replaced the launch surface")
         except (subprocess.TimeoutExpired, subprocess.CalledProcessError, OSError, ValueError) as exc:
             print(f"::warning::Screenshot attempt {attempt} failed: {exc}", flush=True)
-            if attempt == 2:
+            if attempt == max_attempts:
                 raise
             time.sleep(2)
             continue
@@ -138,7 +144,7 @@ def capture_authored_campaign(device, output, floors):
             try:
                 wait_for_log(log, lambda t: f"[TOXIC AUTHORED READY] floor={floor} " in t,
                              timeout=20)
-                capture_verified_screenshot(device, output / f"{name}.png")
+                capture_verified_screenshot(device, output / f"{name}.png", battlefield=True)
                 print(f"{name}: captured", flush=True)
             except (AssertionError, subprocess.SubprocessError) as exc:
                 error_text = stderr.read_text(errors="replace") if stderr.exists() else ""
