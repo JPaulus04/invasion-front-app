@@ -39,6 +39,13 @@ def capture_verified_screenshot(device, path, *, battlefield=False):
                 if battlefield:
                     frame = image.convert("RGB").resize((120, 240))
                     bands = (frame.crop((6, 75, 114, 108)), frame.crop((6, 155, 114, 221)))
+                    # Require the debug-only framebuffer proof, not just a colorful screen.
+                    proof = frame.crop((0, 108, 12, 132))
+                    pixels = list(proof.getdata())
+                    magenta = sum(r > 210 and g < 45 and b > 210 for r, g, b in pixels)
+                    cyan = sum(r < 45 and g > 210 and b > 210 for r, g, b in pixels)
+                    if min(magenta, cyan) < 2:
+                        raise ValueError("Missing authored fixture framebuffer identity")
                     if min(band.entropy() for band in bands) < 5:
                         raise ValueError("Gameplay has not replaced the launch surface")
         except (subprocess.TimeoutExpired, subprocess.CalledProcessError, OSError, ValueError) as exc:
