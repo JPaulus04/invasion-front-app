@@ -1,4 +1,4 @@
-import CoreImage
+import Accelerate
 import SpriteKit
 import UIKit
 
@@ -30,20 +30,34 @@ struct ToxicRoomPresentation {
         return openingLead * weight
     }
 
-    private static let imageContext = CIContext(options: [.cacheIntermediates: false])
-
-    /// Recover existing edge detail once on load. The source and runtime
-    /// extent remain identical, so geometry and GPU texture size stay fixed.
+    /// Sharpen existing source edges on the CPU at load time. This keeps
+    /// the room transition independent of a cold Core Image GPU pipeline.
     static func survivalTexture(from image: UIImage) -> SKTexture {
         guard let pixels = image.cgImage else { return SKTexture(image: image) }
-        let source = CIImage(cgImage: pixels)
-        let sharpened = source.clampedToExtent().applyingFilter("CISharpenLuminance",
-            parameters: [kCIInputSharpnessKey: 0.58])
-            .cropped(to: source.extent)
-        guard let rendered = imageContext.createCGImage(sharpened, from: source.extent) else {
+        let width = pixels.width, height = pixels.height
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        func makeContext() -> CGContext? {
+            CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                      bytesPerRow: 0, space: colorSpace,
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        }
+        guard let source = makeContext(), let destination = makeContext() else {
             return SKTexture(image: image)
         }
-        return SKTexture(cgImage: rendered)
+        source.draw(pixels, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var input = vImage_Buffer(data: source.data, height: vImagePixelCount(height),
+                                  width: vImagePixelCount(width), rowBytes: source.rowBytes)
+        var output = vImage_Buffer(data: destination.data, height: vImagePixelCount(height),
+                                   width: vImagePixelCount(width), rowBytes: destination.rowBytes)
+        // Unit-sum cross kernel preserves flat colors. Extend the outer
+        // source pixels so the polygon perimeter gains no artificial border.
+        let kernel: [Int16] = [0, -1, 0, -1, 16, -1, 0, -1, 0]
+        let status = vImageConvolve_ARGB8888(&input, &output, nil, 0, 0,
+                                             kernel, 3, 3, 12, nil, vImage_Flags(kvImageEdgeExtend))
+        guard status == kvImageNoError, let sharpened = destination.makeImage() else {
+            return SKTexture(image: image)
+        }
+        return SKTexture(cgImage: sharpened)
     }
 
     // A thin contour follows the animated transparency, including attack and

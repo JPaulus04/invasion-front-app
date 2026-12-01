@@ -8511,9 +8511,13 @@ final class OutpostScene: SKScene {
         let resident = getrusage(RUSAGE_SELF, &usage) == 0 ? Int64(usage.ru_maxrss) : -1
         let samples = build341FrameTimes.sorted()
         let p95 = samples[Int(Double(samples.count - 1) * 0.95)] * 1000
+        let p99 = samples[Int(Double(samples.count - 1) * 0.99)] * 1000
+        let maxMS = samples[samples.count - 1] * 1000
+        let missedBudget = samples.filter { $0 > 1.0 / 59.0 }.count
         let fps = Double(samples.count) / samples.reduce(0, +)
         precondition(fps > 0 && (worldMapIndex == WorldTwoCampaign.world || build341PeakHostiles > 0))
         print("[BUILD341 PERF] world=\(worldMapIndex + 1) frames=\(samples.count) fps=\(fps) p95_ms=\(p95) " +
+              "p99_ms=\(p99) max_ms=\(maxMS) missed_budget=\(missedBudget) " +
               "room_setup_ms=\(transition) peak_texture_cache_bytes=\(build341PeakTextureCacheBytes) " +
               "peak_resident_bytes=\(resident) peak_hostile_effects=\(build341PeakHostiles) enemies=\(enemies.count)")
         fflush(stdout)
