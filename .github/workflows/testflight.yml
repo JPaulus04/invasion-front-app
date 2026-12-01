@@ -242,12 +242,13 @@ jobs:
           set -euo pipefail
           # Keep Pillow isolated from the macOS runner's system Python.
           python3 -m venv "$RUNNER_TEMP/release-verify-venv"
-          "$RUNNER_TEMP/release-verify-venv/bin/python" -m pip install --disable-pip-version-check Pillow==11.3.0
+          "$RUNNER_TEMP/release-verify-venv/bin/python" -m pip install --disable-pip-version-check Pillow==11.3.0 "shapely>=2,<3"
           "$RUNNER_TEMP/release-verify-venv/bin/python" -c 'from PIL import Image; print("Pillow release verifier ready")'
           "$RUNNER_TEMP/release-verify-venv/bin/python" scripts/verify_build338_bundle.py
           "$RUNNER_TEMP/release-verify-venv/bin/python" scripts/verify_build341_bundle.py --bundle "$APP_BUNDLE_PATH"
           if (( RELEASE_BUILD_NUMBER >= 342 )); then
-            for world in 2 3 4; do
+            "$RUNNER_TEMP/release-verify-venv/bin/python" scripts/check_build342_toxic_maps.py "$APP_BUNDLE_PATH"
+            for world in 3 4; do
               "$RUNNER_TEMP/release-verify-venv/bin/python" scripts/validate_toxic_environment.py OutpostZero/ArtAssets --world "$world" --bundle "$APP_BUNDLE_PATH"
             done
           fi

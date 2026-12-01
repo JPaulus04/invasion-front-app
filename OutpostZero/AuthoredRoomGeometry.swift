@@ -21,12 +21,12 @@ struct AuthoredRoomGeometry {
 
     /// Presentation only: keep the same traced world coordinates while filling
     /// the playable viewport vertically. Only the explicit QA overview fits all art.
-    func camera(viewport: CGRect, pilot: CGPoint, overview: Bool, referenceHeight: CGFloat? = nil) -> (scale: CGFloat, offset: CGPoint) {
+    func camera(viewport: CGRect, pilot: CGPoint, overview: Bool, referenceHeight: CGFloat? = nil, horizontalLead: CGFloat = 0) -> (scale: CGFloat, offset: CGPoint) {
         let zoom = overview ? min(viewport.height / frame.height, viewport.width / frame.width) :
             viewport.height / (referenceHeight ?? frame.height)
         let x = frame.width * zoom <= viewport.width
             ? viewport.midX - frame.midX * zoom
-            : min(max(viewport.midX - pilot.x * zoom, viewport.maxX - frame.maxX * zoom),
+            : min(max(viewport.midX - pilot.x * zoom - (overview ? 0 : viewport.width * horizontalLead), viewport.maxX - frame.maxX * zoom),
                   viewport.minX - frame.minX * zoom)
         let y = frame.height * zoom <= viewport.height
             ? viewport.midY - frame.midY * zoom
@@ -62,5 +62,45 @@ struct AuthoredRoomGeometry {
         }
         guard abs(area) > 0.000001 else { return nil }
         return (bounds, outline)
+    }
+}
+
+/// Continuous segment clearance for authored pursuit paths.
+struct AuthoredTerrainSegment {
+    let a: CGPoint
+    let b: CGPoint
+
+    var bounds: CGRect {
+        CGRect(x: min(a.x, b.x), y: min(a.y, b.y),
+               width: abs(a.x - b.x), height: abs(a.y - b.y))
+    }
+
+    func isWithin(_ distance: CGFloat, of other: Self) -> Bool {
+        let first = bounds.insetBy(dx: -distance, dy: -distance)
+        let second = other.bounds
+        guard first.minX <= second.maxX, first.maxX >= second.minX,
+              first.minY <= second.maxY, first.maxY >= second.minY else { return false }
+
+        let c1 = side(of: other.a), c2 = side(of: other.b)
+        let c3 = other.side(of: a), c4 = other.side(of: b)
+        let strictlyCrosses = ((c1 > 0 && c2 < 0) || (c1 < 0 && c2 > 0)) &&
+            ((c3 > 0 && c4 < 0) || (c3 < 0 && c4 > 0))
+        if strictlyCrosses { return true }
+        let limit = distance * distance
+        return squaredDistance(to: other.a) <= limit || squaredDistance(to: other.b) <= limit ||
+            other.squaredDistance(to: a) <= limit || other.squaredDistance(to: b) <= limit
+    }
+
+    private func side(of point: CGPoint) -> CGFloat {
+        (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x)
+    }
+
+    private func squaredDistance(to point: CGPoint) -> CGFloat {
+        let dx = b.x - a.x, dy = b.y - a.y
+        let x = point.x - a.x, y = point.y - a.y
+        let length = dx * dx + dy * dy
+        let t = length > 0 ? min(1, max(0, (x * dx + y * dy) / length)) : 0
+        let ex = x - t * dx, ey = y - t * dy
+        return ex * ex + ey * ey
     }
 }

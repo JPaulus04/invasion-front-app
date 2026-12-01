@@ -6,9 +6,8 @@ from pathlib import Path
 from PIL import Image
 
 # Asset prefixes use display-world numbering, NOT stable gameplay IDs.
-# World 2 -> ID 1; World 3 (Frost Expanse) -> ID 3; World 4 (Iron Wastes) -> ID 2.
+# World 3 (Frost Expanse) -> ID 3; World 4 (Iron Wastes) -> ID 2.
 PROP_KINDS = {
-    2: ('tank', 'pipe', 'debris', 'boulder', 'vegetation', 'wall'),
     3: ('ice_crystal', 'frozen_boulder', 'wreckage', 'snowbank', 'frozen_pillar', 'ruin_wall'),
     4: ('scrap_heap', 'broken_machine', 'steel_barrier', 'rusted_tank', 'pipe', 'debris'),
 }
@@ -19,11 +18,9 @@ def asset_names(world):
             [f'world{world}_prop_{kind}.png' for kind in PROP_KINDS[world]])
 
 
-# Preserve existing import and command-line behavior for Toxic Crossing.
-GROUND, PROPS = asset_names(2)
 
 
-def validate(root, world=2, bundle=None):
+def validate(root, world, bundle=None):
     ground_names, prop_names = asset_names(world)
     errors, missing, assets, ground = [], [], {}, {}
     for name in ground_names + prop_names:
@@ -82,8 +79,8 @@ def validate(root, world=2, bundle=None):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('folder', type=Path)
-    parser.add_argument('--world', type=int, choices=sorted(PROP_KINDS), default=2,
-                        help='display world number; defaults to Toxic Crossing (2)')
+    parser.add_argument('--world', type=int, choices=sorted(PROP_KINDS), required=True,
+                        help='display world number')
     parser.add_argument('--allow-incomplete', action='store_true', help='candidate review only; never implies completeness')
     parser.add_argument('--bundle', type=Path, help='require byte-identical assets in the built app')
     args = parser.parse_args()

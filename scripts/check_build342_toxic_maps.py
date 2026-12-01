@@ -92,6 +92,11 @@ def main():
     parser.add_argument("bundle", nargs="?", type=Path)
     bundle = parser.parse_args().bundle
     root = Path(__file__).resolve().parents[1] / "OutpostZero"
+    for container in (root, bundle):
+        if container:
+            retired = [path for pattern in ("world2_ground_*.png", "world2_prop_*.png")
+                       for path in container.rglob(pattern)]
+            assert not retired, retired
     directory = root / "ToxicLandscapes"
     map_path = directory / "toxic_room_maps.json"
     traces = json.loads(map_path.read_text())

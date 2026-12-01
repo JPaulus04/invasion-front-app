@@ -81,6 +81,11 @@ enum ToxicRoomOneMap {
             TerrainHazards.extractionApproachIsClear(from: a, to: b, patches: patches,
                                                      collisionRadius: radius)
         }
+        return route(from: start, to: target, via: anchors, clear: clear)
+    }
+
+    static func route(from start: CGPoint, to target: CGPoint, via anchors: [CGPoint],
+                      clear: (CGPoint, CGPoint) -> Bool) -> CGPoint? {
         if clear(start,target) { return target }
         let nodes = [start, target] + anchors
         let end = 1

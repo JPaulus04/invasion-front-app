@@ -59,10 +59,7 @@ enum AuthoredEnvironmentRenderer {
     /// Match the environmental bounce light without repainting the sprite.
     /// Keep emissive ice and toxic vegetation distinct from nearby stone.
     static func harmonizeProp(_ sprite: SKSpriteNode, asset: String) {
-        if asset.hasPrefix("world2_") {
-            sprite.color = SKColor(red: 0.51, green: 0.57, blue: 0.32, alpha: 1)
-            sprite.colorBlendFactor = asset.contains("vegetation") ? 0.055 : 0.11
-        } else if asset.hasPrefix("world3_") {
+        if asset.hasPrefix("world3_") {
             sprite.color = SKColor(red: 0.64, green: 0.77, blue: 0.86, alpha: 1)
             sprite.colorBlendFactor = asset.contains("crystal") || asset.contains("snowbank") ? 0.055 : 0.13
         } else if asset.hasPrefix("world4_") {
@@ -81,11 +78,7 @@ enum AuthoredEnvironmentRenderer {
         let material: UIColor
         let companion: String
         let crop: CGRect
-        if asset.hasPrefix("world2_") {
-            material = UIColor(red:0.36,green:0.40,blue:0.17,alpha:1)
-            companion = "world2_prop_debris"
-            crop = CGRect(x:28,y:24,width:456,height:314)
-        } else if asset.hasPrefix("world3_") {
+        if asset.hasPrefix("world3_") {
             material = UIColor(red:0.77,green:0.86,blue:0.91,alpha:1)
             companion = "world3_prop_snowbank"
             crop = CGRect(x:25,y:25,width:462,height:173)
@@ -390,40 +383,6 @@ enum AuthoredEnvironmentRenderer {
                     }
                 }
             }
-            // Toxic room families drive continuous terrain masses, not scattered decals.
-            if world == 2 {
-                let layout = ToxicEnvironmentPlan.Layout.forRoom(room)
-                let phase = CGFloat(room % 7)*0.31
-                let steps = max(18,min(64,Int(ceil(bounds.height/18))))
-                for side in [CGFloat(-1),CGFloat(1)] {
-                    for index in 0...steps {
-                        let t = CGFloat(index)/CGFloat(steps)
-                        let profile: CGFloat
-                        switch layout {
-                        case .courtyard: profile = 0.55+0.18*cos(t*6.28+phase)
-                        case .runoff: profile = 0.65+0.30*sin(t*6.28+phase+side)
-                        case .split: profile = 0.30+0.65*exp(-pow((t-0.50)*5,2))
-                        case .passage: profile = 0.55+side*0.34*sin(t*6.28+phase)
-                        case .centerpiece: profile = 0.30+0.62*exp(-pow((t-0.62)*4,2))
-                        case .fortified: profile = 0.80+0.10*cos(t*12.56)
-                        }
-                        let reach = min(bounds.width*0.24,band*profile)
-                        let x = bounds.width/2+side*(bounds.width/2-reach*0.22)
-                        let y = bounds.height*t
-                        guard let bank = CGGradient(colorsSpace:cs,
-                            colors:[palette.0.withAlphaComponent(0.34).cgColor,
-                                    palette.1.withAlphaComponent(0.19).cgColor,
-                                    palette.1.withAlphaComponent(0).cgColor] as CFArray,
-                            locations:[0,0.55,1]) else { continue }
-                        cg.saveGState()
-                        cg.translateBy(x:x,y:y)
-                        cg.scaleBy(x:1.25,y:0.58)
-                        cg.drawRadialGradient(bank,startCenter:.zero,startRadius:0,
-                            endCenter:.zero,endRadius:max(18,reach),options:[])
-                        cg.restoreGState()
-                    }
-                }
-            }
             // Build a continuous, meandering material shelf before the
             // individual deposits. Overlapping cross-sections create a
             // shared foundation instead of isolated circular washes.
@@ -594,12 +553,7 @@ enum AuthoredEnvironmentRenderer {
         case "world1_boss_arena_boulder":
             return [.init(-0.23, 0.09, 0.32, 0.17), .init(0.03, 0.02, 0.41, 0.18),
                     .init(0.27, 0.08, 0.26, 0.15)]
-        case "world2_prop_pipe":
-            return [.init(-0.15, 0.035, 0.56, 0.15)]
-        case "world2_prop_tank":
-            return [.init(-0.25, 0.06, 0.23, 0.13), .init(-0.10, 0, 0.23, 0.12),
-                    .init(0.16, 0, 0.24, 0.12)]
-        case "world2_prop_wall", "world4_prop_steel_barrier":
+        case "world4_prop_steel_barrier":
             return [.init(-0.29, 0.015, 0.28, 0.15), .init(0.29, 0.06, 0.28, 0.15),
                     .init(0, 0.045, 0.48, 0.12)]
         case "world4_prop_rusted_tank":
@@ -609,8 +563,7 @@ enum AuthoredEnvironmentRenderer {
                     .init(0.06, 0.015, 0.15, 0.09), .init(0.34, 0.02, 0.19, 0.10)]
         case "world3_prop_ice_crystal", "world3_prop_frozen_boulder",
              "world3_prop_frozen_pillar", "world3_prop_ruin_wall",
-             "world3_prop_wreckage", "world2_prop_boulder",
-             "world2_prop_vegetation", "world2_prop_debris",
+             "world3_prop_wreckage",
              "world4_prop_scrap_heap", "world4_prop_broken_machine", "world4_prop_debris":
             return [.init(-0.24, 0.035, 0.37, 0.16), .init(0.05, 0.015, 0.42, 0.18),
                     .init(0.29, 0.055, 0.29, 0.14)]
@@ -638,7 +591,6 @@ enum AuthoredEnvironmentRenderer {
         let name = asset.lowercased()
         let frost = name.hasPrefix("world3_") || name.contains("frostrubble")
         let iron = name.hasPrefix("world4_") || name.contains("ironrubble")
-        let toxic = name.hasPrefix("world2_") || name.contains("toxicrubble")
         let tone: UIColor
         let material: UIColor
         if frost {
@@ -647,9 +599,6 @@ enum AuthoredEnvironmentRenderer {
         } else if iron {
             tone = UIColor(red: 0.12, green: 0.095, blue: 0.075, alpha: 1)
             material = UIColor(red: 0.39, green: 0.29, blue: 0.21, alpha: 1)
-        } else if toxic {
-            tone = UIColor(red: 0.10, green: 0.15, blue: 0.07, alpha: 1)
-            material = UIColor(red: 0.31, green: 0.34, blue: 0.18, alpha: 1)
         } else if name.hasPrefix("world1_toxic_caves_") {
             tone = UIColor(red: 0.14, green: 0.13, blue: 0.22, alpha: 1)
             material = UIColor(red: 0.26, green: 0.25, blue: 0.35, alpha: 1)
@@ -683,7 +632,7 @@ enum AuthoredEnvironmentRenderer {
         // Biome-specific substrate extends beyond the contact footprint.
         // Keep the outer material diffuse and the core contact separate,
         // so machinery and natural formations share the surrounding soil.
-        if (toxic || frost || iron) && !lowProfile && size.height >= 48 {
+        if (frost || iron) && !lowProfile && size.height >= 48 {
             let spread: CGFloat = frost ? 1.85 : 1.65
             layer("substrate", color: material, opacity: frost ? 0.24 : 0.28,
                   x: center, y: -0.035, width: span * spread,
@@ -696,7 +645,7 @@ enum AuthoredEnvironmentRenderer {
         // Soft directional ambient occlusion provides a consistent sense of
         // volume on the large biome landmarks, while low-profile floor art
         // retains its small contact footprint. This remains purely visual.
-        if (toxic || frost || iron) && !lowProfile && size.height >= 70 {
+        if (frost || iron) && !lowProfile && size.height >= 70 {
             let castDepth: CGFloat = frost ? 0.32 : 0.28
             layer("directional", color: tone, opacity: frost ? 0.16 : 0.22,
                   x: center + 0.08, y: -0.055, width: span * 1.36,
@@ -842,89 +791,6 @@ enum WorldOneEnvironment {
         energy.zPosition = 1
         gate.addChild(energy)
     }
-}
-
-
-/// Authored Toxic Crossing scenery.
-enum ToxicEnvironment {
-    static func make(_ plan: ToxicEnvironmentPlan.Plan,
-                     texture: (String) -> SKTexture?) -> SKNode {
-        let root = SKNode()
-        root.name = "authoredToxicWorld"
-        root.addChild(AuthoredEnvironmentRenderer.tiledGround(
-            bounds: plan.groundBounds, origin: plan.bounds.origin,
-            cell: WorldOneEnvironmentPlan.cellSize,
-            materialName: { column, row in
-                plan.materialNames[plan.variant(column: column, row: row)]
-            }, texture: texture))
-        // A single world-space material wash interrupts recurring motifs
-        // without rotating tiles or disturbing their verified shared edges.
-        root.addChild(materialVariation(plan))
-        root.addChild(AuthoredEnvironmentRenderer.compositionBeds(bounds: plan.bounds, room: plan.room, world: 2))
-        for prop in plan.props {
-            AuthoredEnvironmentRenderer.installGroundedProp(asset: prop.asset,
-                position: prop.position, size: prop.size, anchorY: prop.anchorY,
-                bounds: plan.bounds, in: root, texture: texture)
-        }
-        AuthoredEnvironmentRenderer.installExteriorCompanions(bounds: plan.bounds, in: root)
-        AuthoredEnvironmentRenderer.installContinuousMaterialBank(bounds: plan.bounds, in: root,
-            material: texture(plan.materialNames[plan.variant(column: 0, row: 0)]))
-        AuthoredEnvironmentRenderer.connectBiomeFoundations(bounds: plan.bounds, in: root)
-        return root
-    }
-
-    private static func materialVariation(_ plan: ToxicEnvironmentPlan.Plan) -> SKSpriteNode {
-        let bounds = plan.groundBounds
-        let extent = max(bounds.width, bounds.height)
-        let format = UIGraphicsImageRendererFormat()
-        format.opaque = false
-        // One bounded raster per room, independent of camera movement.
-        format.scale = min(1, 768/max(1,extent))
-        let renderer = UIGraphicsImageRenderer(size: bounds.size, format: format)
-        let image = renderer.image { context in
-            let cg = context.cgContext
-            var state = UInt64(truncatingIfNeeded: plan.room) &+ 0x9E3779B185EBCA87
-            func random() -> CGFloat {
-                state = state &* 6364136223846793005 &+ 1442695040888963407
-                return CGFloat((state >> 32) % 10000)/10000
-            }
-            let cs = CGColorSpaceCreateDeviceRGB()
-            let colors = [
-                UIColor(red: 0.19, green: 0.13, blue: 0.08, alpha: 1),
-                UIColor(red: 0.41, green: 0.34, blue: 0.24, alpha: 1),
-                UIColor(red: 0.30, green: 0.29, blue: 0.19, alpha: 1)
-            ]
-            let count = min(36, max(12, Int(bounds.width*bounds.height/60000)))
-            for index in 0..<count {
-                let color = colors[index % colors.count]
-                let radius: CGFloat = 95 + random()*125
-                let opacity: CGFloat = 0.10 + random()*0.12
-                let x = random()*bounds.width
-                let y = random()*bounds.height
-                let angle = random()*CGFloat.pi
-                guard let gradient = CGGradient(colorsSpace: cs,
-                    colors: [color.withAlphaComponent(opacity).cgColor,
-                             color.withAlphaComponent(opacity*0.48).cgColor,
-                             color.withAlphaComponent(0).cgColor] as CFArray,
-                    locations: [0,0.48,1]) else { continue }
-                cg.saveGState()
-                cg.translateBy(x: x,y: y)
-                cg.rotate(by: angle)
-                cg.scaleBy(x: 1,y: 0.55+random()*0.40)
-                cg.drawRadialGradient(gradient, startCenter: .zero, startRadius: 0,
-                                      endCenter: .zero, endRadius: radius, options: [])
-                cg.restoreGState()
-            }
-        }
-        let node = SKSpriteNode(texture: SKTexture(image: image))
-        node.texture?.filteringMode = .linear
-        node.name = "toxicMaterialVariation"
-        node.size = bounds.size
-        node.position = CGPoint(x: bounds.midX,y: bounds.midY)
-        node.zPosition = -17.5
-        return node
-    }
-
 }
 
 

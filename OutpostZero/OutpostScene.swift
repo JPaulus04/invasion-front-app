@@ -1739,6 +1739,9 @@ final class OutpostScene: SKScene {
                 TerrainHazards.spawnAllowed($0.node.position, radius: $0.radius, patches: blocked) &&
                     room.waypoint(from: $0.node.position, to: room.entry, radius: $0.radius) != nil
             })
+            precondition(enemies.compactMap {
+                $0.node.childNode(withName: "enemyArt") as? SKSpriteNode
+            }.allSatisfy { ($0.shader != nil) == (room.presentation != nil) })
             if room.isSurvival && ProcessInfo.processInfo.arguments.contains("-toxicCaptureFarSide") {
                 pilot.position = room.exit
                 updateArenaCamera(delta: 1)
@@ -1965,24 +1968,12 @@ final class OutpostScene: SKScene {
             wave = 0
             gateUnlocked = true
             startWave()
-            precondition(wave == 1 && phase == .playing &&
-                         roomHazards.contains(where: { $0.kind == .acid }) &&
-                         acidVisualNodes.count == 2,
-                         "Toxic Crossing preview must render both acid pockets")
+            precondition(wave == 1 && authoredToxicRoom?.isPilot == true)
             waveElapsed = 2.5
             updateTerrainHazards()
             precondition(displayedAcidActive == true &&
-                         (acidVisualNodes[0].childNode(
-                            withName: "dimensionalLiquidActive")?.isHidden == false ||
-                          acidVisualNodes[0].childNode(
-                            withName: "illustratedTerrain") != nil ||
-                          acidVisualNodes[0].childNode(
-                            withName: "acidActiveVeins")?.isHidden == false) &&
-                         TerrainHazards.acidTouches(
-                            CGPoint(x: roomHazards[0].frame.midX,
-                                    y: roomHazards[0].frame.midY),
-                            patches: roomHazards, at: waveElapsed),
-                         "Active acid must show its damaging-phase warning")
+                         acidVisualNodes.contains { $0.fillColor.cgColor.alpha > 0 },
+                         "Authored acid must show its damaging-phase warning")
             arena.isPaused = true
             phase = .levelUp
             updateHUD()
@@ -2082,9 +2073,13 @@ final class OutpostScene: SKScene {
             wave = 0
             gateUnlocked = true
             startWave()
-            precondition(roomHazards.count == 3 &&
-                         hazardScenery.children.count == 3,
-                         "Biome screenshot must contain both pockets and rubble")
+            if worldMapIndex == WorldTwoCampaign.world {
+                precondition(authoredToxicRoom?.isPilot == true &&
+                             zoneScenery.childNode(withName: "authoredRoomLandscape") != nil)
+            } else {
+                precondition(roomHazards.count == 3 && hazardScenery.children.count == 3,
+                             "Biome screenshot must contain both pockets and rubble")
+            }
             // Keep the playable HUD visible without a level-up overlay.
             // Hide only temporary room-introduction labels so the screenshot
             // reveals the terrain and character at true gameplay scale.
@@ -2730,14 +2725,6 @@ final class OutpostScene: SKScene {
             cachedToxicRoom = nil
             return nil
         }
-        #if DEBUG
-        let args = ProcessInfo.processInfo.arguments
-        if args.contains("-captureBuild342LegacyEnvironment") ||
-            args.contains("-captureToxicTerrainScreenshot") ||
-            args.contains("-captureAcidActiveScreenshot") ||
-            args.contains("-captureTerrainHazardsScreenshot") ||
-            args.contains(where: { $0.hasPrefix("-captureBuild342Hazards=") }) { return nil }
-        #endif
         if cachedToxicFloor != wave {
             cachedToxicFloor = wave
             let survival = SurvivalEncounterRules.kind(world: worldMapIndex, room: wave) == .survival
@@ -2749,7 +2736,6 @@ final class OutpostScene: SKScene {
     private var hasAuthoredTacticalScenery: Bool {
         guard wave > 0, !expandedArenaPreview, worldMapIndex != 0 else { return false }
         return zoneScenery.childNode(withName: "authoredRoomLandscape") != nil ||
-            zoneScenery.childNode(withName: "authoredToxicWorld") != nil ||
             zoneScenery.childNode(withName: "authoredFrostWorld") != nil ||
             zoneScenery.childNode(withName: "authoredIronWorld") != nil
     }
@@ -2768,9 +2754,14 @@ final class OutpostScene: SKScene {
             // behind the HUD backing, without enlarging the playable world.
             let viewport = CGRect(x: 0, y: 0, width: size.width,
                 height: max(160, size.height - max(16, view?.safeAreaInsets.top ?? 0) - 72))
+            let referenceHeight = room.isSurvival ? ToxicRoomOneMap.worldFrame.height * 1.25
+                : room.landscape.frame.height
+            let visibleWidth = viewport.width * referenceHeight / viewport.height
+            let lead = room.presentation?.cameraLead(
+                pilot: pilot.position, entry: room.entry, visibleWidth: visibleWidth) ?? 0
             let presentation = room.landscape.geometry.camera(viewport: viewport, pilot: pilot.position,
                 overview: ProcessInfo.processInfo.arguments.contains("-authoredPilotOverview"),
-                referenceHeight: room.isSurvival ? ToxicRoomOneMap.worldFrame.height * 1.25 : nil)
+                referenceHeight: referenceHeight, horizontalLead: lead)
             arena.setScale(presentation.scale)
             target = presentation.offset
         } else if expandedArenaPreview {
@@ -4690,7 +4681,6 @@ final class OutpostScene: SKScene {
         let id = selectedWorld.id
         let assets: [String]
         switch id {
-        case 1: assets = ToxicEnvironmentPlan.productionAssets
         case 3: assets = FrostEnvironmentPlan.productionAssets
         case 2: assets = IronEnvironmentPlan.productionAssets
         default: return nil
@@ -4758,13 +4748,6 @@ final class OutpostScene: SKScene {
                 continue
             }
             #endif
-            if patch.kind == .acid, authoredWorld == 1,
-                DimensionalLiquidPreview.install(on: shape, patch: patch,
-                    seed: wave*31+hazardIndex, shoreline: .toxic) {
-                acidVisualNodes.append(shape)
-                hazardScenery.addChild(shape)
-                continue
-            }
             if patch.kind == .water, let authoredWorld, authoredWorld == 2 || authoredWorld == 3 {
                 let shoreline: DimensionalLiquidPreview.Shoreline = authoredWorld == 3 ? .ice : .metal
                 if DimensionalLiquidPreview.install(on: shape, patch: patch,
@@ -4797,13 +4780,7 @@ final class OutpostScene: SKScene {
                     ? SKColor(red: 0.12, green: 0.23, blue: 0.26, alpha: 1)
                     : SKColor(red: 0.13, green: 0.19, blue: 0.18, alpha: 1)
                 shape.lineWidth = 2
-                if authoredWorld == 1,
-                    let texture = worldOneTexture(named: "world2_prop_wall") {
-                    hazardScenery.addChild(authoredRubble(at: shape.position, footprint: patch.frame.size,
-                        texture: texture, name: "authoredToxicRubble", asset: "world2_prop_wall",
-                        canvasCrop: CGRect(x: 34, y: 25, width: 444, height: 355)))
-                    continue
-                } else if authoredWorld == 3,
+                if authoredWorld == 3,
                     let texture = worldOneTexture(named: wave.isMultiple(of: 3)
                         ? "world3_prop_wreckage" : "world3_prop_ruin_wall") {
                     let crop = wave.isMultiple(of: 3)
@@ -5925,112 +5902,6 @@ final class OutpostScene: SKScene {
 
     /// Edge-only containment machinery. Decorative shapes carry no physics
     /// bodies and cannot interfere with environmental hazard telegraphs.
-    private func addToxicEdgeProp(to prop: SKShapeNode, index: Int,
-                                  leftSide: Bool, guardian: Bool) {
-        prop.fillColor = .clear
-        prop.strokeColor = .clear
-        let dark = SKColor(red: 0.15, green: 0.21, blue: 0.20, alpha: 1)
-        let steel = SKColor(red: 0.34, green: 0.40, blue: 0.36, alpha: 1)
-        let light = SKColor(red: 0.52, green: 0.60, blue: 0.46, alpha: 1)
-        let rust = SKColor(red: 0.54, green: 0.30, blue: 0.15, alpha: 1)
-        let shadow = SKShapeNode(ellipseOf: CGSize(width: 45, height: 12))
-        shadow.fillColor = SKColor.black.withAlphaComponent(0.32)
-        shadow.strokeColor = .clear
-        shadow.position = CGPoint(x: 3, y: -17)
-        shadow.zPosition = -0.6
-        prop.addChild(shadow)
-        if index % 3 == 0 {
-            // Faceted containment tank with shaded side and oxidized seam.
-            let tank = SKShapeNode(rectOf: CGSize(width: 29, height: 41),
-                                   cornerRadius: 5)
-            tank.fillColor = steel
-            tank.strokeColor = dark
-            tank.lineWidth = 2
-            tank.zRotation = leftSide ? -0.09 : 0.09
-            tank.zPosition = 0.5
-            prop.addChild(tank)
-            let side = SKShapeNode(rectOf: CGSize(width: 9, height: 34))
-            side.fillColor = dark.withAlphaComponent(0.45)
-            side.strokeColor = .clear
-            side.position.x = 9
-            tank.addChild(side)
-            let cap = SKShapeNode(ellipseOf: CGSize(width: 29, height: 8))
-            cap.fillColor = light
-            cap.strokeColor = dark
-            cap.lineWidth = 1
-            cap.position.y = 19
-            tank.addChild(cap)
-            let seam = SKShapeNode(rectOf: CGSize(width: 29, height: 6))
-            seam.fillColor = rust.withAlphaComponent(0.77)
-            seam.strokeColor = .clear
-            seam.position.y = -8
-            tank.addChild(seam)
-        } else if index % 3 == 1 {
-            // Broken ventilation box with dark grille and corroded lip.
-            let housing = SKShapeNode(rectOf: CGSize(width: 47, height: 29),
-                                      cornerRadius: 3)
-            housing.fillColor = dark
-            housing.strokeColor = light.withAlphaComponent(0.76)
-            housing.lineWidth = 2
-            housing.zPosition = 0.5
-            prop.addChild(housing)
-            let grille = SKShapeNode(rectOf: CGSize(width: 32, height: 17),
-                                     cornerRadius: 2)
-            grille.fillColor = SKColor(red: 0.07, green: 0.13,
-                                      blue: 0.12, alpha: 1)
-            grille.strokeColor = rust.withAlphaComponent(0.65)
-            grille.lineWidth = 1
-            housing.addChild(grille)
-            for slat in -1...1 {
-                let vent = SKShapeNode(rectOf: CGSize(width: 4, height: 13))
-                vent.fillColor = steel
-                vent.strokeColor = .clear
-                vent.position.x = CGFloat(slat) * 9
-                grille.addChild(vent)
-            }
-            let corrosion = SKShapeNode(rectOf: CGSize(width: 26, height: 3))
-            corrosion.fillColor = rust
-            corrosion.strokeColor = .clear
-            corrosion.position = CGPoint(x: leftSide ? -6 : 6, y: 11)
-            housing.addChild(corrosion)
-        } else {
-            // Leaning pipeline fragments, with exposed joint rings.
-            let pipe = SKShapeNode(rectOf: CGSize(width: 51, height: 10),
-                                   cornerRadius: 2)
-            pipe.fillColor = steel
-            pipe.strokeColor = dark
-            pipe.lineWidth = 1.8
-            pipe.zRotation = leftSide ? 0.20 : -0.20
-            pipe.zPosition = 0.5
-            prop.addChild(pipe)
-            let ring = SKShapeNode(rectOf: CGSize(width: 8, height: 17),
-                                   cornerRadius: 1)
-            ring.fillColor = light
-            ring.strokeColor = dark
-            ring.lineWidth = 1
-            ring.position.x = leftSide ? 16 : -16
-            pipe.addChild(ring)
-            let stain = SKShapeNode(rectOf: CGSize(width: 28, height: 3))
-            stain.fillColor = rust.withAlphaComponent(0.87)
-            stain.strokeColor = .clear
-            stain.position = CGPoint(x: 2, y: -2)
-            pipe.addChild(stain)
-        }
-        if guardian {
-            // Existing guardian warning beacon is layered separately.
-            let marking = SKShapeNode(rectOf: CGSize(width: 27, height: 3),
-                                      cornerRadius: 1)
-            marking.fillColor = SKColor(red: 0.73, green: 0.52,
-                                        blue: 0.17, alpha: 0.80)
-            marking.strokeColor = .clear
-            marking.position.y = -18
-            marking.zPosition = 0.8
-            prop.addChild(marking)
-        }
-    }
-
-    /// Maritime silhouettes have a low node count and stay at the sides.
-    /// No added collision shapes, touch targets or hazard indicators.
     private func addFloodedEdgeProp(to prop: SKShapeNode, index: Int,
                                     leftSide: Bool) {
         prop.fillColor = .clear
@@ -6158,7 +6029,6 @@ final class OutpostScene: SKScene {
         let b = roomBounds
         let names: [String]
         switch displayWorld {
-        case 2: names = ["world2_prop_vegetation","world2_prop_tank","world2_prop_pipe","world2_prop_boulder","world2_prop_debris"]
         case 3: names = ["world3_prop_ice_crystal","world3_prop_frozen_boulder","world3_prop_ruin_wall","world3_prop_frozen_pillar","world3_prop_snowbank"]
         case 4: names = ["world4_prop_scrap_heap","world4_prop_pipe","world4_prop_rusted_tank","world4_prop_broken_machine","world4_prop_debris"]
         default: return
@@ -6243,7 +6113,6 @@ final class OutpostScene: SKScene {
         let bottom = (max(8, view?.safeAreaInsets.bottom ?? 0)-framing.offset.y)/framing.scale
         let names: [String]
         switch displayWorld {
-        case 2: names = ["world2_prop_vegetation", "world2_prop_boulder", "world2_prop_wall", "world2_prop_debris"]
         case 3: names = ["world3_prop_frozen_boulder", "world3_prop_snowbank", "world3_prop_ruin_wall", "world3_prop_ice_crystal"]
         case 4: names = ["world4_prop_scrap_heap", "world4_prop_pipe", "world4_prop_steel_barrier", "world4_prop_broken_machine"]
         default: return
@@ -6279,8 +6148,6 @@ final class OutpostScene: SKScene {
         // outside the room in world space, regardless of camera scale.
         let endCaps: [String]
         switch displayWorld {
-        case 2: endCaps = ["world2_prop_tank","world2_prop_vegetation",
-                           "world2_prop_boulder","world2_prop_pipe"]
         case 3: endCaps = ["world3_prop_ice_crystal","world3_prop_frozen_boulder",
                            "world3_prop_ruin_wall","world3_prop_frozen_pillar"]
         default: endCaps = ["world4_prop_rusted_tank","world4_prop_broken_machine",
@@ -6301,7 +6168,6 @@ final class OutpostScene: SKScene {
             if southDepth >= 30, preferred >= 40 {
                 let foreground: [String]
                 switch displayWorld {
-                case 2: foreground = ["world2_prop_vegetation","world2_prop_boulder"]
                 case 3: foreground = ["world3_prop_ice_crystal","world3_prop_frozen_boulder"]
                 default: foreground = ["world4_prop_scrap_heap","world4_prop_broken_machine"]
                 }
@@ -6335,7 +6201,6 @@ final class OutpostScene: SKScene {
         // naturally by the viewport. Seeded placement is stable per room.
         let companions: [String]
         switch displayWorld {
-        case 2: companions = ["world2_prop_debris", "world2_prop_vegetation"]
         case 3: companions = ["world3_prop_snowbank", "world3_prop_frozen_boulder"]
         default: companions = ["world4_prop_debris", "world4_prop_scrap_heap"]
         }
@@ -6436,131 +6301,6 @@ final class OutpostScene: SKScene {
 
         // Use the complete pack for this world or fall back to its legacy scenery.
         switch authoredEnvironmentWorldID {
-        case 1?:
-            let plan = ToxicEnvironmentPlan.make(room: max(1,wave), bounds: roomBounds,
-                aspect: { [weak self] name in
-                    guard let texture = self?.worldOneTexture(named: name) else { return 1 }
-                    return texture.size().width/max(1,texture.size().height)
-                })
-            zoneScenery.removeAllChildren()
-            arena.childNode(withName: "campaignExterior")?.removeFromParent()
-            arena.childNode(withName: "expandedArenaPreviewGround")?.isHidden = true
-            arena.childNode(withName: "roomArtwork")?.isHidden = true
-            let root = ToxicEnvironment.make(plan,
-                texture: { [weak self] in self?.worldOneTexture(named: $0) })
-            // In fixed-camera rooms the playable rectangle ends well
-            // below the HUD. Use the actual visible nonwalkable north
-            // strip, rather than relying on offscreen perimeter counts.
-            if !expandedArenaPreview {
-                let hudBottom = size.height - max(16, view?.safeAreaInsets.top ?? 0) - 88
-                let bandBottom = roomBounds.maxY + 4
-                let height = min(78, hudBottom - bandBottom - 8,
-                                 max(0, roomBounds.width/2 - 96))
-                if height >= 38 {
-                    let anchor = ToxicEnvironmentPlan.propAnchorY
-                    let names: [String]
-                    switch plan.theme {
-                    case .containment: names = ["world2_prop_tank", "world2_prop_wall"]
-                    case .runoff: names = ["world2_prop_pipe", "world2_prop_vegetation"]
-                    case .ruins: names = ["world2_prop_boulder", "world2_prop_wall"]
-                    case .boss: names = ["world2_prop_wall", "world2_prop_tank"]
-                    }
-                    for (index, name) in names.enumerated() {
-                        let x = index == 0 ? roomBounds.minX+height/2+3 : roomBounds.maxX-height/2-3
-                        let position = CGPoint(x: x,y: bandBottom+height*anchor)
-                        let frame = CGRect(x: x-height/2,y: bandBottom,width: height,height: height)
-                        guard !frame.intersects(roomBounds),
-                              abs(x-roomBounds.midX) >= 80+height/2 else { continue }
-                        AuthoredEnvironmentRenderer.installGroundedProp(asset: name,
-                            position: position, size: CGSize(width: height,height: height),
-                            anchorY: anchor, bounds: roomBounds, in: root,
-                            texture: { [weak self] in self?.worldOneTexture(named: $0) })
-                        root.children.last?.name = "toxicNorthLandmark"
-                    }
-                }
-            }
-            // Flat, nonblocking fragments are the only new art allowed
-            // inside the walkable area. Large solid props stay outside.
-            let patches = TerrainHazards.patches(world: 1, room: max(1, wave), bounds: roomBounds)
-            let reserved = [entryPoint, authoredGatePosition].map {
-                CGRect(x: $0.x-64, y: $0.y-64, width: 128, height: 128)
-            }
-            if let debris = worldOneTexture(named: "world2_prop_debris") {
-                // Trim the inspected transparent border from the existing
-                // debris image; reuse a single texture for all fragments.
-                let crop = CGRect(x: 28,y: 24,width: 456,height: 314)
-                let trimmed = SKTexture(rect: crop.applying(CGAffineTransform(scaleX: 1.0/512,y: 1.0/512)), in: debris)
-                trimmed.filteringMode = .linear
-                var occupied: [CGRect] = []
-                func addFragment(x: CGFloat, y: CGFloat, width: CGFloat, facing: Int, angle: CGFloat = 0) {
-                    let height = width * 0.65
-                    // Reserve the rotated sprite's full envelope, including
-                    // a margin so loose fragments never touch hazard rims.
-                    let envelope = CGRect(x: x-width*0.65, y: y-width*0.65,
-                                          width: width*1.3, height: width*1.3)
-                    guard roomBounds.contains(envelope),
-                          !patches.contains(where: { $0.frame.insetBy(dx: -8, dy: -8).intersects(envelope) }),
-                          !reserved.contains(where: { $0.intersects(envelope) }),
-                          !occupied.contains(where: { $0.intersects(envelope.insetBy(dx: -12, dy: -12)) }) else { return }
-                    let fragment = SKSpriteNode(texture: trimmed)
-                    fragment.name = "toxicGroundFragment"
-                    fragment.position = CGPoint(x: x, y: y)
-                    let scale = min(width/crop.width,height/crop.height)
-                    fragment.size = CGSize(width: crop.width*scale,height: crop.height*scale)
-                    fragment.xScale = CGFloat(facing)
-                    fragment.zRotation = angle
-                    fragment.alpha = 0.94
-                    fragment.color = SKColor(red: 0.37,green: 0.32,blue: 0.20,alpha: 1)
-                    fragment.colorBlendFactor = 0.12
-                    fragment.zPosition = -12
-                    let dx = (256-crop.midX)*scale*fragment.xScale
-                    let dy = (32-crop.midY)*scale
-                    let contact = CGPoint(x: x+dx*cos(angle)-dy*sin(angle),
-                                          y: y+dx*sin(angle)+dy*cos(angle))
-                    AuthoredEnvironmentRenderer.installGroundContact(asset: "world2_prop_debris",
-                        position: contact,size: CGSize(width:512*scale,height:512*scale),
-                        zPosition: -12.2,in: root,rotation: angle,mirrored: facing < 0,lowProfile: true)
-                    root.addChild(fragment)
-                    occupied.append(envelope)
-                }
-                // Tactical rooms retain their verified edge layout.
-                for side in [-1, 1] {
-                    for (index, fraction) in [CGFloat(0.12), 0.29, 0.47, 0.65, 0.84].enumerated() {
-                        // Alternate larger and smaller edge deposits and
-                        // avoid forming identical rows of loose objects.
-                        let width: CGFloat = 34+CGFloat((index*2+wave+side+1)%4)*4
-                        let inset = max(22, width*0.65+1)+CGFloat((index+wave)%3)*3
-                        let x = side < 0 ? roomBounds.minX+inset : roomBounds.maxX-inset
-                        let y = roomBounds.minY+roomBounds.height*fraction+CGFloat((index*7+wave)%13-6)
-                        addFragment(x: x, y: y, width: width, facing: side,
-                                    angle: CGFloat((index+wave)%5-2)*0.10)
-                    }
-                }
-                if expandedArenaPreview {
-                    // A survival camera sees only part of the larger map.
-                    // Scatter sparse, ankle-height, nonblocking fragments
-                    // through interior side lanes as well as the perimeter.
-                    // Keep the center approach open and the work bounded.
-                    let columns = min(8, max(4, Int(ceil(roomBounds.width/120))))
-                    let rows = min(10, max(4, Int(ceil(roomBounds.height/135))))
-                    for row in 0..<rows {
-                        for column in 0..<columns {
-                            let seed = wave*97 + row*37 + column*19
-                            let dx = CGFloat(seed%23-11)
-                            let dy = CGFloat((seed*7)%31-15)
-                            let x = roomBounds.minX + roomBounds.width*(CGFloat(column)+0.5)/CGFloat(columns) + dx
-                            let y = roomBounds.minY + roomBounds.height*(CGFloat(row)+0.5)/CGFloat(rows) + dy
-                            guard abs(x-roomBounds.midX) >= 46 else { continue }
-                            addFragment(x: x, y: y, width: CGFloat(25+seed%10),
-                                        facing: seed.isMultiple(of: 2) ? 1 : -1,
-                                        angle: CGFloat(seed%7-3)*0.12)
-                        }
-                    }
-                }
-            }
-            installVisibleExterior(in: root, displayWorld: 2)
-            zoneScenery.addChild(root)
-            return
         case 3?:
             let bounds = roomBounds
             let hudBottom = size.height - max(16, view?.safeAreaInsets.top ?? 0) - 88
@@ -6622,7 +6362,6 @@ final class OutpostScene: SKScene {
         arena.childNode(withName: "expandedArenaPreviewGround")?.isHidden = false
         roomArt?.childNode(withName: "forestAmbientBackdrop")?.isHidden = true
         roomArt?.childNode(withName: "floodedAmbientBackdrop")?.isHidden = selectedWorld.biome != 1
-        roomArt?.childNode(withName: "toxicAmbientBackdrop")?.isHidden = selectedWorld.biome != 2
         if let floor = roomArt?.childNode(withName: "roomFloor") as? SKShapeNode {
             floor.fillColor = selectedWorld.biome == 2
                 ? SKColor(red: 0.18, green: 0.22, blue: 0.14, alpha: 0.13)
@@ -6750,10 +6489,6 @@ final class OutpostScene: SKScene {
                 seam.position = CGPoint(x: -3, y: -5)
                 seam.zPosition = 1
                 prop.addChild(seam)
-            }
-            if selectedWorld.biome == 2 {
-                addToxicEdgeProp(to: prop, index: index,
-                                 leftSide: leftSide, guardian: zone == 3)
             }
             if selectedWorld.biome == 1 && index.isMultiple(of: 2) {
                 // Iron Wastes scrapyard identity: layered salvaged plating and
@@ -7190,6 +6925,9 @@ final class OutpostScene: SKScene {
             node.strokeColor = .clear
             worldTwoArt.name = "enemyArt"
             worldTwoArt.zPosition = 0.8
+            if authoredToxicRoom?.presentation != nil {
+                worldTwoArt.shader = ToxicRoomPresentation.enemyContour
+            }
             node.addChild(worldTwoArt)
         } else if !isBoss || miniBoss != nil {
             // Use class-specific artwork only for matching roles; never recolor finished illustrations.
@@ -8547,6 +8285,22 @@ final class OutpostScene: SKScene {
         let state = String(parts[2])
         precondition(["legacy","active","idle","water"].contains(state))
         captureBuild341("\(parts[0])-\(parts[1])")
+        if let room = authoredToxicRoom {
+            precondition(state == "active" || state == "idle")
+            let acids = room.patches.filter { $0.kind == .acid }
+            precondition(!acids.isEmpty && acids.count == acidVisualNodes.count &&
+                         hazardScenery.children.allSatisfy { $0.name == "authoredAcidGlow" })
+            waveElapsed = state == "active" ? 2.5 : 0
+            phase = .levelUp
+            updateTerrainHazards()
+            phase = .playing
+            precondition(displayedAcidActive == (state == "active") &&
+                         acidVisualNodes.allSatisfy { ($0.fillColor.cgColor.alpha > 0) == (state == "active") })
+            print("[BUILD342 AUTHORED TOXIC] room=\(wave) acid=\(acids.count)")
+            print("[BUILD342 HAZARDS] fixture=\(selection) liquidCount=\(acids.count)")
+            fflush(stdout)
+            return
+        }
         let preview = ProcessInfo.processInfo.arguments.contains("-previewDimensionalHazards")
         let legacyEnvironment = ProcessInfo.processInfo.arguments.contains("-captureBuild342LegacyEnvironment")
         precondition(preview == (legacyEnvironment && state != "legacy"))
@@ -8590,56 +8344,6 @@ final class OutpostScene: SKScene {
             }
         } else {
             precondition(liquids.allSatisfy { $0.childNode(withName: "dimensionalLiquidIdle") == nil })
-            if !legacyEnvironment && selectedWorld.id == 1 {
-                precondition(state == "active" || state == "idle")
-                waveElapsed = state == "active" ? 2.5 : 0
-                phase = .levelUp // Stage the live hazard visuals without applying damage.
-                updateTerrainHazards()
-                phase = .playing
-                precondition(displayedAcidActive == (state == "active"))
-            }
-        }
-        if !legacyEnvironment && selectedWorld.id == 1 {
-            guard let root = zoneScenery.childNode(withName: "authoredToxicWorld"),
-                  let ground = root.childNode(withName: "unifiedGround") else {
-                preconditionFailure("Authored Toxic landscape did not load")
-            }
-            let props = root.children.filter { $0.name?.hasPrefix("unifiedScenery_") == true }
-            precondition(!ground.children.isEmpty && !props.isEmpty)
-            precondition(ToxicEnvironmentPlan.productionAssets.allSatisfy { worldOneTexture(named: $0) != nil })
-            let fragments = root.children.filter { $0.name == "toxicGroundFragment" }
-            let rubble = hazardScenery.children.compactMap { $0.childNode(withName: "authoredToxicRubble") }
-            precondition(rubble.count == roomHazards.filter { $0.kind == .rubble }.count)
-            precondition(rubble.allSatisfy { !($0.parent is SKShapeNode) },
-                         "Authored props must not render a collision shape behind the art")
-            // Count actual projected sprite-frame intersections, not simply
-            // nodes that may be hidden outside the phone's combat viewport.
-            let viewport = RoomRules.bounds(for: size)
-            func visible(_ node: SKNode) -> Bool {
-                guard let parent = node.parent else { return false }
-                let frame = node.calculateAccumulatedFrame()
-                let a = convert(CGPoint(x: frame.minX, y: frame.minY), from: parent)
-                let b = convert(CGPoint(x: frame.maxX, y: frame.maxY), from: parent)
-                let screenFrame = CGRect(x: min(a.x,b.x), y: min(a.y,b.y),
-                    width: abs(b.x-a.x), height: abs(b.y-a.y))
-                let intersection = viewport.intersection(screenFrame)
-                return !intersection.isNull && intersection.width >= 8 && intersection.height >= 8
-            }
-            let landmarks = root.children.filter { $0.name == "toxicNorthLandmark" }
-            let bandTop = size.height - max(16, view?.safeAreaInsets.top ?? 0) - 88
-            let band = CGRect(x: 0,y: roomBounds.maxY,width: size.width,
-                              height: max(0,bandTop-roomBounds.maxY))
-            if !expandedArenaPreview {
-                let frames = landmarks.map { $0.calculateAccumulatedFrame() }
-                precondition(frames.allSatisfy { band.contains($0) && !$0.intersects(roomBounds) },
-                             "North landmarks must stay in the visible nonwalkable strip")
-                print("[BUILD342 TOXIC LANDMARKS] room=\(wave) count=\(landmarks.count) band=\(band)")
-            }
-            if expandedArenaPreview {
-                precondition(fragments.filter(visible).count >= 2,
-                             "Expanded Toxic arena requires visible low-profile scenery at the actual capture camera")
-            }
-            print("[BUILD342 AUTHORED TOXIC] room=\(wave) tiles=\(ground.children.count) props=\(props.count) visibleProps=\(props.filter(visible).count) fragments=\(fragments.count) visibleFragments=\(fragments.filter(visible).count) rubble=\(rubble.count) visibleRubble=\(rubble.filter(visible).count)")
         }
         if !legacyEnvironment && selectedWorld.id == 3 {
             precondition(state == "water")

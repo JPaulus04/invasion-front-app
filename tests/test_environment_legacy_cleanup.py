@@ -14,7 +14,7 @@ class EnvironmentLegacyCleanupTests(unittest.TestCase):
             self.assertNotIn(retired, source)
         self.assertNotIn("zone == 0", scenery)
         self.assertIn("selectedWorld.biome == 1 ? max(1, requestedZone) : max(2, requestedZone)", scenery)
-        for live in ("addToxicEdgeProp", "FrostFloorArt.texture", "addFloodedEdgeProp", "scrapyardFloorDetail"):
+        for live in ("FrostFloorArt.texture", "addFloodedEdgeProp", "scrapyardFloorDetail"):
             self.assertIn(live, scenery)
 
     def test_retired_undergrowth_not_shipped_or_required(self):
@@ -65,6 +65,6 @@ class EnvironmentLegacyCleanupTests(unittest.TestCase):
         self.assertIn("DimensionalLiquidPreview.updateAcid", fixture)
         self.assertIn("[BUILD342 HAZARDS]", fixture)
         script = (ROOT / "scripts" / "check_build342_hazards.py").read_text()
-        for name in ("2-1-legacy", "2-1-idle", "2-1-active", "2-30-active", "3-1-water", "4-1-water"):
+        for name in ("2-1-idle", "2-1-active", "2-30-active", "3-1-water", "4-1-water"):
             self.assertIn(name, script)
         self.assertIn("Human visual comparison still required", script)

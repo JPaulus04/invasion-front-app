@@ -382,10 +382,11 @@ if 'flooded.name = "floodedAmbientBackdrop"' not in art:
     errors.append("World 2 must have its own prerendered maritime surface")
 if 'if zone == 1 && selectedWorld.biome == 1' not in scene:
     errors.append("Flooded Outpost must not reuse forest broadleaf props")
-if 'toxic.name = "toxicAmbientBackdrop"' not in art:
-    errors.append("Toxic Crossing needs a unique ground material")
-if 'addToxicEdgeProp(to: prop' not in scene:
-    errors.append("Toxic Crossing needs unique industrial equipment")
+if 'room.landscape.makeNode(texture: room.texture)' not in scene:
+    errors.append("Toxic Crossing must install the approved room map")
+if any((root / "OutpostZero" / "ArtAssets").glob("world2_ground_*.png")) or any(
+        (root / "OutpostZero" / "ArtAssets").glob("world2_prop_*.png")):
+    errors.append("Retired Toxic Crossing resources must stay out of the app")
 if '"BLOCKED"' in scene:
     errors.append("Placeholder BLOCKED UI must not cover rubble obstacles")
 if 'decorateRubbleObstacle(shape, size: patch.frame.size)' not in scene:

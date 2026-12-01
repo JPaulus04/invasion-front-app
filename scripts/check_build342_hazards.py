@@ -5,7 +5,7 @@ import time
 from PIL import Image
 from run_phase4_simulator import BUNDLE, command, focused_simulator
 
-FIXTURES = ("2-1-legacy", "2-1-idle", "2-1-active", "2-30-active", "3-1-water", "4-1-water")
+FIXTURES = ("2-1-idle", "2-1-active", "2-6-idle", "2-11-active", "2-30-active")
 
 
 def capture(device, output, fixture, first=False, authored=False, frost=False, iron=False, selector=False):
@@ -61,12 +61,12 @@ def main():
     output.mkdir(exist_ok=True)
     with focused_simulator("build342-hazards", output) as device:
         for index, fixture in enumerate(FIXTURES):
-            capture(device, output, fixture, first=index == 0)
-        for fixture in ("2-1-active", "2-6-idle", "2-11-active", "2-30-active"):
-            capture(device, output, fixture, authored=True)
+            capture(device, output, fixture, first=index == 0, authored=True)
+        for fixture in ("3-1-water", "4-1-water"):
+            capture(device, output, fixture)
         for world in range(1, 5):
             capture(device, output, f"{world}-0", selector=True)
-    print("Ten renderer captures and four selector captures present. Human visual comparison still required.")
+    print("Seven renderer captures and four selector captures present. Human visual comparison still required.")
 
 
 if __name__ == "__main__":

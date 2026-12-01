@@ -48,6 +48,26 @@ import CoreGraphics
             precondition(g.polygon([.zero, CGPoint(x: 0,y: 1)]) == nil)
         }
         precondition(AuthoredRoomGeometry.make(textureSize: .zero, inside: CGRect(x: 0,y: 0,width: 100,height: 100)) == nil)
+        let wide = AuthoredRoomGeometry(frame: CGRect(x: 0, y: 0, width: 1200, height: 675))
+        let view = CGRect(x: 0, y: 0, width: 393, height: 730)
+        let pilot = CGPoint(x: 600, y: 250)
+        for lead in [-0.2, 0.2] {
+            let camera = wide.camera(viewport: view, pilot: pilot, overview: false,
+                                     horizontalLead: lead)
+            near(camera.scale, view.height / wide.frame.height)
+            near(pilot.x * camera.scale + camera.offset.x, view.midX - view.width * lead)
+            for edge in [wide.frame.minX, wide.frame.maxX] {
+                let clamped = wide.camera(viewport: view, pilot: CGPoint(x: edge, y: 250),
+                                          overview: false, horizontalLead: lead)
+                precondition(clamped.offset.x <= view.minX)
+                precondition(wide.frame.maxX * clamped.scale + clamped.offset.x >= view.maxX - 0.00001)
+            }
+        }
+        let corridor = AuthoredTerrainSegment(a: .zero, b: CGPoint(x: 10, y: 0))
+        precondition(corridor.isWithin(0, of: .init(a: CGPoint(x: 5, y: -2), b: CGPoint(x: 5, y: 2))))
+        precondition(corridor.isWithin(2, of: .init(a: CGPoint(x: 5, y: 2), b: CGPoint(x: 15, y: 2))))
+        precondition(!corridor.isWithin(1.9, of: .init(a: CGPoint(x: 5, y: 2), b: CGPoint(x: 15, y: 2))))
+        precondition(!corridor.isWithin(2, of: .init(a: CGPoint(x: 12, y: 2), b: CGPoint(x: 15, y: 2))))
         print("Authored geometry passed: four viewport sizes, aspect ratio, origin, round-trip, concave polygon mapping, invalid inputs.")
     }
 }

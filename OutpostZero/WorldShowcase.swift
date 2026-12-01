@@ -129,9 +129,8 @@ enum WorldShowcase {
             props = [("vegetation",-114,23,92),("wall",-64,43,91),("vegetation",111,14,103),
                      ("boulder",87,-34,57),("debris",-82,-44,55),("lantern",62,37,63)]
         case 1:
-            prefix = "world2_prop_"
-            props = [("tank",-100,29,91),("boulder",-60,-36,64),("wall",94,27,104),
-                     ("debris",104,-32,50),("pipe",-26,52,60),("vegetation",-120,-16,55)]
+            prefix = ""
+            props = []
         case 2:
             prefix = "world4_prop_"
             props = [("rusted_tank",-100,29,91),("scrap_heap",-60,-36,64),("steel_barrier",94,27,104),

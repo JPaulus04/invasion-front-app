@@ -10,6 +10,7 @@ struct ToxicRoomMap {
     let anchors: [CGPoint]
     let isPilot: Bool
     let isSurvival: Bool
+    let presentation: ToxicRoomPresentation?
     private let routes: Routes?
 
     struct Trace: Decodable {
@@ -46,7 +47,9 @@ struct ToxicRoomMap {
               image.size == CGSize(width: CGFloat(trace?.width ?? 1448),
                                    height: CGFloat(trace?.height ?? 1086)) else { return nil }
 
-        let texture = SKTexture(image: image)
+        let presentation = ToxicRoomPresentation.refinement[floor]
+        let texture = survival && presentation != nil
+            ? ToxicRoomPresentation.survivalTexture(from: image) : SKTexture(image: image)
         texture.filteringMode = .linear
         let height = ToxicRoomOneMap.worldFrame.height * (survival ? 2.42 : 1)
         let width = height * image.size.width / image.size.height
@@ -59,7 +62,7 @@ struct ToxicRoomMap {
             return Self(landscape: landscape, texture: texture,
                         entry: landscape.worldPoint(ToxicRoomOneMap.entry),
                         exit: landscape.worldPoint(ToxicRoomOneMap.exit),
-                        patches: patches, anchors: [], isPilot: true, isSurvival: false, routes: nil)
+                        patches: patches, anchors: [], isPilot: true, isSurvival: false, presentation: nil, routes: nil)
         }
 
         func uv(_ coordinate: [Int]) -> CGPoint {
@@ -83,7 +86,7 @@ struct ToxicRoomMap {
             .filter { isSafe($0, radius: 14, patches: patches) }
         return Self(landscape: landscape, texture: texture, entry: entry, exit: exit,
                     patches: patches, anchors: anchors, isPilot: false, isSurvival: survival,
-                    routes: Routes(anchors: anchors, solids: solids))
+                    presentation: presentation, routes: Routes(anchors: anchors, solids: solids))
     }
 
     private static func isSafe(_ point: CGPoint, radius: CGFloat,
@@ -132,24 +135,45 @@ struct ToxicRoomMap {
     /// Static links are shared by all actors of the same clearance radius.
     /// Moving endpoints still receive live checks against the authored banks.
     private final class Routes {
+        private struct Obstacle {
+            let patch: TerrainHazards.Patch
+            let edges: [AuthoredTerrainSegment]
+
+            init(_ patch: TerrainHazards.Patch) {
+                self.patch = patch
+                let vertices = patch.outline.map {
+                    CGPoint(x: patch.frame.midX + $0.x * patch.frame.width,
+                            y: patch.frame.midY + $0.y * patch.frame.height)
+                }
+                edges = vertices.indices.map {
+                    AuthoredTerrainSegment(a: vertices[$0], b: vertices[($0 + 1) % vertices.count])
+                }
+            }
+
+            func intersects(_ segment: AuthoredTerrainSegment, clearance: CGFloat) -> Bool {
+                let extent = segment.bounds.insetBy(dx: -clearance, dy: -clearance)
+                let frame = patch.frame
+                guard extent.minX <= frame.maxX, extent.maxX >= frame.minX,
+                      extent.minY <= frame.maxY, extent.maxY >= frame.minY else { return false }
+                return patch.contains(segment.a) || patch.contains(segment.b) ||
+                    edges.contains { segment.isWithin(clearance, of: $0) }
+            }
+        }
+
         private let anchors: [CGPoint]
         private let solids: [TerrainHazards.Patch]
+        private let obstacles: [Obstacle]
         private var linksByRadius: [CGFloat: [[Int]]] = [:]
 
         init(anchors: [CGPoint], solids: [TerrainHazards.Patch]) {
             self.anchors = anchors
             self.solids = solids
+            obstacles = solids.map(Obstacle.init)
         }
 
         private func clear(_ a: CGPoint, _ b: CGPoint, radius: CGFloat) -> Bool {
-            let minX = min(a.x, b.x), maxX = max(a.x, b.x)
-            let minY = min(a.y, b.y), maxY = max(a.y, b.y)
-            let nearby = solids.filter { patch in
-                patch.frame.minX - radius <= maxX && patch.frame.maxX + radius >= minX &&
-                    patch.frame.minY - radius <= maxY && patch.frame.maxY + radius >= minY
-            }
-            return nearby.isEmpty || TerrainHazards.extractionApproachIsClear(
-                from: a, to: b, patches: nearby, collisionRadius: radius)
+            let segment = AuthoredTerrainSegment(a: a, b: b)
+            return !obstacles.contains { $0.intersects(segment, clearance: radius) }
         }
 
         private func distanceSquared(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
@@ -207,8 +231,9 @@ struct ToxicRoomMap {
                 }
             }
             // Preserve uncommon long links in a narrow or irregular arena.
-            return ToxicRoomOneMap.route(from: start, to: target, radius: radius,
-                                         patches: solids, via: anchors)
+            return ToxicRoomOneMap.route(from: start, to: target, via: anchors) {
+                self.clear($0, $1, radius: radius)
+            }
         }
     }
 }
