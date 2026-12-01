@@ -10,6 +10,7 @@ struct ToxicRoomMap {
     let anchors: [CGPoint]
     let isPilot: Bool
     let isSurvival: Bool
+    private let routes: Routes?
 
     struct Trace: Decodable {
         let floor: Int
@@ -58,7 +59,7 @@ struct ToxicRoomMap {
             return Self(landscape: landscape, texture: texture,
                         entry: landscape.worldPoint(ToxicRoomOneMap.entry),
                         exit: landscape.worldPoint(ToxicRoomOneMap.exit),
-                        patches: patches, anchors: [], isPilot: true, isSurvival: false)
+                        patches: patches, anchors: [], isPilot: true, isSurvival: false, routes: nil)
         }
 
         func uv(_ coordinate: [Int]) -> CGPoint {
@@ -81,7 +82,8 @@ struct ToxicRoomMap {
         let anchors = (trace.navigation + grid).map { landscape.worldPoint(uv($0)) }
             .filter { isSafe($0, radius: 14, patches: patches) }
         return Self(landscape: landscape, texture: texture, entry: entry, exit: exit,
-                    patches: patches, anchors: anchors, isPilot: false, isSurvival: survival)
+                    patches: patches, anchors: anchors, isPilot: false, isSurvival: survival,
+                    routes: Routes(anchors: anchors, solids: solids))
     }
 
     private static func isSafe(_ point: CGPoint, radius: CGFloat,
@@ -124,7 +126,82 @@ struct ToxicRoomMap {
             return ToxicRoomOneMap.waypoint(in: landscape, from: start, to: target,
                                              radius: radius, patches: patches)
         }
-        return ToxicRoomOneMap.route(from: start, to: target, radius: radius,
-                                     patches: patches, via: anchors)
+        return routes?.waypoint(from: start, to: target, radius: radius)
+    }
+
+    /// Static links are shared by all actors of the same clearance radius.
+    /// Moving endpoints still receive live checks against the authored banks.
+    private final class Routes {
+        private let anchors: [CGPoint]
+        private let solids: [TerrainHazards.Patch]
+        private var linksByRadius: [CGFloat: [[Int]]] = [:]
+
+        init(anchors: [CGPoint], solids: [TerrainHazards.Patch]) {
+            self.anchors = anchors
+            self.solids = solids
+        }
+
+        private func clear(_ a: CGPoint, _ b: CGPoint, radius: CGFloat) -> Bool {
+            let minX = min(a.x, b.x), maxX = max(a.x, b.x)
+            let minY = min(a.y, b.y), maxY = max(a.y, b.y)
+            let nearby = solids.filter { patch in
+                patch.frame.minX - radius <= maxX && patch.frame.maxX + radius >= minX &&
+                    patch.frame.minY - radius <= maxY && patch.frame.maxY + radius >= minY
+            }
+            return nearby.isEmpty || TerrainHazards.extractionApproachIsClear(
+                from: a, to: b, patches: nearby, collisionRadius: radius)
+        }
+
+        private func distanceSquared(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
+            let dx = a.x - b.x, dy = a.y - b.y
+            return dx * dx + dy * dy
+        }
+
+        private func orderedAnchors(near point: CGPoint) -> [Int] {
+            anchors.enumerated().map { (index: $0.offset, distance: distanceSquared($0.element, point)) }
+                .sorted { $0.distance < $1.distance }.map { $0.index }
+        }
+
+        private func links(radius: CGFloat) -> [[Int]] {
+            if let cached = linksByRadius[radius] { return cached }
+            var result = Array(repeating: [Int](), count: anchors.count)
+            for i in anchors.indices {
+                let near = orderedAnchors(near: anchors[i]).prefix(13)
+                for j in near where j != i && !result[i].contains(j) {
+                    if clear(anchors[i], anchors[j], radius: radius) {
+                        result[i].append(j)
+                        result[j].append(i)
+                    }
+                }
+            }
+            linksByRadius[radius] = result
+            return result
+        }
+
+        func waypoint(from start: CGPoint, to target: CGPoint, radius: CGFloat) -> CGPoint? {
+            if clear(start, target, radius: radius) { return target }
+            // A larger enemy cannot occupy a pilot's position against a bank.
+            // The existing steering fallback can still approach that position.
+            guard !TerrainHazards.blocksMovement(target, patches: solids, radius: radius) else { return nil }
+            let graph = links(radius: radius)
+            let origins = orderedAnchors(near: start)
+            let destinations = orderedAnchors(near: target)
+            let ends = Set(destinations.lazy.filter { self.clear(self.anchors[$0], target, radius: radius) }.prefix(4))
+            var queue = Array(origins.lazy.filter { self.clear(start, self.anchors[$0], radius: radius) }.prefix(4))
+            var firstStep = Dictionary(uniqueKeysWithValues: queue.map { ($0, $0) })
+            var cursor = 0
+            while cursor < queue.count {
+                let node = queue[cursor]
+                cursor += 1
+                if ends.contains(node), let first = firstStep[node] { return anchors[first] }
+                for next in graph[node] where firstStep[next] == nil {
+                    firstStep[next] = firstStep[node]
+                    queue.append(next)
+                }
+            }
+            // Preserve uncommon long links in a narrow or irregular arena.
+            return ToxicRoomOneMap.route(from: start, to: target, radius: radius,
+                                         patches: solids, via: anchors)
+        }
     }
 }
