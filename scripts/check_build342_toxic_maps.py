@@ -6,7 +6,7 @@ from pathlib import Path
 from statistics import median
 
 from PIL import Image
-from shapely.geometry import Point, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
 
@@ -55,12 +55,32 @@ def inspect_map(trace):
     assert reachable is not None and reachable.contains(gate), (floor, "entry/exit")
     assert reachable.area / clear.area > .96, (floor, "disconnected ground")
 
-    for radius in (14, 23, 26, 37):
+    columns = range(13, 94, 8) if survival else [16, 28, 40, 50, 60, 72, 84]
+    rows = range(20, 93, 8) if survival else [29, 40, 50, 60, 71, 82]
+    points = trace["navigation"] + [[x, y] for y in rows for x in columns]
+    anchors = [position(pair) for pair in points]
+    anchors = [point for point in anchors if solid.distance(Point(point)) > 22
+               and acid.distance(Point(point)) > 14]
+
+    def routed_points(radius):
+        # Use the same authored anchors as runtime, with continuous segments.
+        blocked = solid.buffer(radius)
+        start = (entry.x, entry.y)
+        remaining = set(anchors + [(gate.x, gate.y)]) - {start}
+        visited, queue = {start}, [start]
+        while queue:
+            origin = queue.pop()
+            visible = {point for point in remaining
+                       if not blocked.intersects(LineString([origin, point]))}
+            visited.update(visible)
+            remaining.difference_update(visible)
+            queue.extend(visible)
+        return visited
+
+    assert (gate.x, gate.y) in routed_points(12), (floor, "portal routing")
+    for radius in (14, 17, 23, 26, 37):
         valid_origin = reachable.difference(solid.buffer(radius + 8)).difference(acid.buffer(radius))
-        columns = range(13, 94, 8) if survival else [16, 28, 40, 50, 60, 72, 84]
-        rows = range(20, 93, 8) if survival else [29, 40, 50, 60, 71, 82]
-        points = trace["navigation"] + [[x, y] for y in rows for x in columns]
-        spawns = [Point(position(pair)) for pair in points]
+        spawns = [Point(point) for point in routed_points(radius).intersection(anchors)]
         spawns = [point for point in spawns if valid_origin.contains(point)
                   and point.distance(entry) >= radius + 75]
         assert len(spawns) >= 3, (floor, radius, "too few accessible spawns")
