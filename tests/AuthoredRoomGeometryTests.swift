@@ -21,7 +21,7 @@ import CoreGraphics
             precondition(bounds.insetBy(dx: -0.00001, dy: -0.00001).contains(g.frame))
             // Actual presentation must cover the viewport even at either pan
             // limit. This catches the former 0.85 cap and extra vertical offset.
-            let view = CGRect(x: 0, y: 0, width: size.width, height: size.height - 134)
+            let view = CGRect(x: 0, y: 0, width: size.width, height: size.height)
             for uv in [CGPoint.zero, CGPoint(x: 0.5, y: 0.5), CGPoint(x: 1, y: 1)] {
                 let camera = g.camera(viewport: view, pilot: g.worldPoint(uv), overview: false)
                 let visible = CGRect(x: g.frame.minX * camera.scale + camera.offset.x,
@@ -61,6 +61,28 @@ import CoreGraphics
                                           overview: false, horizontalLead: lead)
                 precondition(clamped.offset.x <= view.minX)
                 precondition(wide.frame.maxX * clamped.scale + clamped.offset.x >= view.maxX - 0.00001)
+            }
+        }
+        // Full-screen coverage and the wider survival camera must hold at
+        // both pan limits, including the landscape's corners.
+        for size in sizes {
+            let viewport = CGRect(origin: .zero, size: size)
+            let height: CGFloat = 675 * 2.42
+            let survival = AuthoredRoomGeometry(frame: CGRect(x: 0, y: 0, width: height * 16 / 9, height: height))
+            for x in [CGFloat(0), 0.5, 1] {
+                for y in [CGFloat(0), 0.5, 1] {
+                    for lead in [CGFloat(-0.2), 0, 0.2] {
+                        let camera = survival.camera(viewport: viewport,
+                            pilot: survival.worldPoint(CGPoint(x: x, y: y)),
+                            overview: false, referenceHeight: 675 * 1.60, horizontalLead: lead)
+                        let rendered = CGRect(x: survival.frame.minX * camera.scale + camera.offset.x,
+                            y: survival.frame.minY * camera.scale + camera.offset.y,
+                            width: survival.frame.width * camera.scale,
+                            height: survival.frame.height * camera.scale)
+                        precondition(rendered.insetBy(dx: -0.00001, dy: -0.00001).contains(viewport))
+                        near(viewport.height / camera.scale, 675 * 1.60)
+                    }
+                }
             }
         }
         let corridor = AuthoredTerrainSegment(a: .zero, b: CGPoint(x: 10, y: 0))
