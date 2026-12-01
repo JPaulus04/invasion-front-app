@@ -1746,6 +1746,17 @@ final class OutpostScene: SKScene {
                 pilot.position = room.exit
                 updateArenaCamera(delta: 1)
             }
+            // Debug-only proof that the captured framebuffer belongs to this fixture.
+            let captureProof = SKNode()
+            captureProof.name = "toxicCaptureProof"
+            captureProof.zPosition = 100000
+            captureProof.position = CGPoint(x: 12, y: size.height / 2)
+            for (index, color) in [UIColor.magenta, UIColor.cyan].enumerated() {
+                let tile = SKSpriteNode(color: color, size: CGSize(width: 8, height: 8))
+                tile.position = CGPoint(x: 0, y: CGFloat(index) * 8)
+                captureProof.addChild(tile)
+            }
+            addChild(captureProof)
             print("[TOXIC AUTHORED READY] floor=\(wave) asset=\(room.landscape.asset) patches=\(blocked.count)")
             fflush(stdout)
         }
