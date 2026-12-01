@@ -153,7 +153,7 @@ def capture_authored_campaign(device, output, floors):
                              timeout=20)
                 capture_verified_screenshot(device, output / f"{name}.png", battlefield=True)
                 print(f"{name}: captured", flush=True)
-            except (AssertionError, subprocess.SubprocessError) as exc:
+            except (AssertionError, subprocess.SubprocessError, OSError, ValueError) as exc:
                 error_text = stderr.read_text(errors="replace") if stderr.exists() else ""
                 if any(marker in error_text for marker in ("Precondition failed", "Fatal error")):
                     raise AssertionError(f"{name}: application assertion in {stderr}") from exc
