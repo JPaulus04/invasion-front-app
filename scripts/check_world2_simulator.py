@@ -140,6 +140,19 @@ def capture_authored_campaign(device, output):
     assert not failures, f"Unverified authored fixtures: {failures}"
 
 
+def measure_authored_survival(device, output):
+    log = output / "authored-survival-performance.log"
+    stderr = output / "authored-survival-performance-stderr.log"
+    command("xcrun", "simctl", "launch", "--terminate-running-process",
+            f"--stdout={log}", f"--stderr={stderr}", device, BUNDLE,
+            "-captureBuild341Performance=2", timeout=90)
+    wait_for_log(log, lambda t: "[BUILD341 PERF] world=2 frames=1800" in t, timeout=180)
+    for line in log.read_text(errors="replace").splitlines():
+        if "[BUILD341 PERF]" in line:
+            print(line, flush=True)
+    capture_verified_screenshot(device, output / "authored-survival-performance.png")
+
+
 def run_encounters(device, output):
     encounters = [
         (10, "corrosionravager", r"sweep.*charge"),
@@ -166,7 +179,9 @@ def run_encounters(device, output):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--pilot-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--pilot-only", action="store_true")
+    mode.add_argument("--performance-only", action="store_true")
     args = parser.parse_args()
     output = Path("authored-pilot-review" if args.pilot_only else "world2-review").resolve()
     output.mkdir(exist_ok=True)
@@ -183,6 +198,8 @@ if __name__ == "__main__":
             capture_authored_pilot(device, output)
             if live_failure is not None:
                 raise live_failure
+        elif args.performance_only:
+            measure_authored_survival(device, output)
         else:
             capture_authored_campaign(device, output)
             run_encounters(device, output)

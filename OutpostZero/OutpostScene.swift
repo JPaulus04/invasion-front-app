@@ -1823,7 +1823,12 @@ final class OutpostScene: SKScene {
             prepareBuild341StonebackLive()
         }
         if let capture = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("-captureBuild341Performance=") }) {
-            let world = capture.hasSuffix("3") ? WorldCatalog.frostIndex : WorldCatalog.ironIndex
+            let world: Int
+            switch capture.split(separator: "=").last {
+            case "2": world = WorldTwoCampaign.world
+            case "3": world = WorldCatalog.frostIndex
+            default: world = WorldCatalog.ironIndex
+            }
             prepareBuild341Performance(world: world)
         }
         if let capture = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("-captureBuild341Faction=") }) {
@@ -8743,11 +8748,24 @@ final class OutpostScene: SKScene {
 
     private func prepareBuild341Performance(world: Int) {
         worldMapIndex = world
-        wave = 23
+        let isToxic = world == WorldTwoCampaign.world
+        wave = isToxic ? 16 : 23
         gateUnlocked = true
         let before = ProcessInfo.processInfo.systemUptime
         startWave()
         build341TransitionMS = (ProcessInfo.processInfo.systemUptime - before) * 1000
+        pilotShieldUntil = combatTime + 120
+        lastShot = combatTime + 120
+        if isToxic {
+            precondition(authoredToxicRoom?.isSurvival == true)
+            let enemyCount = SurvivalEncounterRules.maxLivingEnemies(room: wave)
+            for slot in 0..<enemyCount {
+                spawned += 1
+                spawnEnemy(artReviewType: SurvivalEncounterRules.swarmType(room: wave, slot: slot))
+            }
+            precondition(enemies.count == enemyCount)
+            return
+        }
         let roster = world == WorldCatalog.frostIndex
             ? FrontierFactionArt.frostRegulars : FrontierFactionArt.ironRegulars
         let encounters = roster.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
@@ -8758,8 +8776,6 @@ final class OutpostScene: SKScene {
         }
         precondition(enemies.count == units.count * 2)
         spawned = waveTarget
-        pilotShieldUntil = combatTime + 120
-        lastShot = combatTime + 120
     }
 
     private func updateBuild341Performance(_ time: TimeInterval) {
@@ -8768,8 +8784,13 @@ final class OutpostScene: SKScene {
             build341FrameTimes.append(time - previous)
         }
         build341PreviousFrame = time
-        movementTarget = CGPoint(x: roomBounds.midX + cos(combatTime) * 95,
-                                 y: roomBounds.midY + sin(combatTime) * 125)
+        if let room = authoredToxicRoom, room.isSurvival, !room.anchors.isEmpty {
+            let target = room.anchors[(Int(combatTime / 4) * 13) % room.anchors.count]
+            movementTarget = room.waypoint(from: pilot.position, to: target, radius: 12)
+        } else {
+            movementTarget = CGPoint(x: roomBounds.midX + cos(combatTime) * 95,
+                                     y: roomBounds.midY + sin(combatTime) * 125)
+        }
         build341PeakHostiles = max(build341PeakHostiles, projectiles.count + lobs.count)
         build341PeakTextureCacheBytes = max(build341PeakTextureCacheBytes, WorldOneEnemyAnimation.cachedFactionTextureBytes)
         guard build341FrameTimes.count == 1800 else { return }

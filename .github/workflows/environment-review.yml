@@ -28,7 +28,7 @@ on:
         description: Select world or hazard review
         type: choice
         default: toxic
-        options: [pilot, toxic, frost, iron, hazards, all]
+        options: [pilot, toxic, toxic-performance, frost, iron, hazards, all]
 concurrency:
   group: environment-review-${{ github.ref }}-${{ inputs.world }}
   cancel-in-progress: true
@@ -118,7 +118,7 @@ jobs:
             authored-pilot-build.log
             authored-pilot-review/
   world2:
-    if: github.event_name != 'workflow_dispatch' || inputs.world == 'toxic' || inputs.world == 'all'
+    if: github.event_name != 'workflow_dispatch' || inputs.world == 'toxic' || inputs.world == 'toxic-performance' || inputs.world == 'all'
     runs-on: macos-15
     timeout-minutes: 45
     env:
@@ -144,7 +144,11 @@ jobs:
           set -o pipefail
           mkdir -p simulator-app world2-review
           ditto DerivedData/Build/Products/Debug-iphonesimulator/OutpostZero.app simulator-app/OutpostZero.app
-          python3 scripts/check_world2_simulator.py 2>&1 | tee world2-review/simulator.log
+          if [ "${{ inputs.world }}" = toxic-performance ]; then
+            python3 scripts/check_world2_simulator.py --performance-only 2>&1 | tee world2-review/simulator.log
+          else
+            python3 scripts/check_world2_simulator.py 2>&1 | tee world2-review/simulator.log
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
