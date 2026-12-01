@@ -79,7 +79,10 @@ import CoreGraphics
                             y: survival.frame.minY * camera.scale + camera.offset.y,
                             width: survival.frame.width * camera.scale,
                             height: survival.frame.height * camera.scale)
-                        precondition(rendered.insetBy(dx: -0.00001, dy: -0.00001).contains(viewport))
+                        precondition(rendered.minX <= viewport.minX + 0.00001 &&
+                                     rendered.minY <= viewport.minY + 0.00001 &&
+                                     rendered.maxX >= viewport.maxX - 0.00001 &&
+                                     rendered.maxY >= viewport.maxY - 0.00001)
                         near(viewport.height / camera.scale, 675 * 1.60)
                     }
                 }
