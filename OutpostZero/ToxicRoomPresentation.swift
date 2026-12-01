@@ -46,9 +46,9 @@ struct ToxicRoomPresentation {
         }
         source.draw(pixels, in: CGRect(x: 0, y: 0, width: width, height: height))
         var input = vImage_Buffer(data: source.data, height: vImagePixelCount(height),
-                                  width: vImagePixelCount(width), rowBytes: source.rowBytes)
+                                  width: vImagePixelCount(width), rowBytes: source.bytesPerRow)
         var output = vImage_Buffer(data: destination.data, height: vImagePixelCount(height),
-                                   width: vImagePixelCount(width), rowBytes: destination.rowBytes)
+                                   width: vImagePixelCount(width), rowBytes: destination.bytesPerRow)
         // Unit-sum cross kernel preserves flat colors. Extend the outer
         // source pixels so the polygon perimeter gains no artificial border.
         let kernel: [Int16] = [0, -1, 0, -1, 16, -1, 0, -1, 0]
