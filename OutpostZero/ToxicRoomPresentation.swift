@@ -27,7 +27,9 @@ struct ToxicRoomPresentation {
     func cameraLead(pilot: CGPoint, entry: CGPoint, visibleWidth: CGFloat) -> CGFloat {
         let distance = hypot(pilot.x - entry.x, pilot.y - entry.y)
         let weight = max(0, 1 - distance / max(1, visibleWidth * 0.62))
-        return openingLead * weight
+        // Ease out landmark framing smoothly as combat moves away from entry.
+        let eased = weight * weight * (3 - 2 * weight)
+        return openingLead * eased
     }
 
     /// Sharpen existing source edges on the CPU at load time. This keeps
