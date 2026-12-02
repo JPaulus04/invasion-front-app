@@ -3131,7 +3131,8 @@ final class OutpostScene: SKScene {
         // The gate banner already includes the defense result. Its plate
         // overlaps this headline, so show the result once after resolution.
         survivalClock.isHidden = !objectiveActive ||
-            (activeEncounter == .equipmentDefense && roomCleared && phase == .gate)
+            (roomCleared && phase == .gate && (activeEncounter == .equipmentDefense ||
+                (authoredToxicRoom != nil && !passageGate.isHidden)))
         // Mission status is the primary combat readout, not tertiary metadata.
         // Scale it before the existing fit-to-width guard below.
         survivalClock.fontSize = size.width < 390 ? 14 : 16
