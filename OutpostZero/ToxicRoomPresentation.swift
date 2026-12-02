@@ -51,7 +51,7 @@ struct ToxicRoomPresentation {
                                    width: vImagePixelCount(width), rowBytes: destination.bytesPerRow)
         // Unit-sum cross kernel preserves flat colors. Extend the outer
         // source pixels so the polygon perimeter gains no artificial border.
-        let kernel: [Int16] = [0, -1, 0, -1, 16, -1, 0, -1, 0]
+        let kernel: [Int16] = [0, -2, 0, -2, 20, -2, 0, -2, 0]
         let status = vImageConvolve_ARGB8888(&input, &output, nil, 0, 0,
                                              kernel, 3, 3, 12, nil, vImage_Flags(kvImageEdgeExtend))
         guard status == kvImageNoError, let sharpened = destination.makeImage() else {
