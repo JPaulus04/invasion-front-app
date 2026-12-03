@@ -8373,7 +8373,9 @@ final class OutpostScene: SKScene {
             let safeTop = size.height - (view?.safeAreaInsets.top ?? 0) - 128
             let top = (gate.position.y + frostPortalRise(for: gate)) * arena.yScale + arena.position.y
             precondition(phase == .gate, "Frost gate fixture stayed in \(phase)")
-            precondition(gate.position == room.exit, "Frost portal \(gate.position) != exit \(room.exit)")
+            // SpriteKit rounds assigned node positions to single precision.
+            let portalOffset = hypot(gate.position.x - room.exit.x, gate.position.y - room.exit.y)
+            precondition(portalOffset < 0.001, "Frost portal \(gate.position) != exit \(room.exit)")
             precondition(!gate.isHidden && gate.alpha == 1 && top <= safeTop + 1,
                          "Frost portal frame: hidden=\(gate.isHidden) alpha=\(gate.alpha) top=\(top) limit=\(safeTop) scale=\(arena.yScale)")
         }
