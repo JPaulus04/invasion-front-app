@@ -21,9 +21,12 @@ struct ToxicRoomPresentation {
         23: .init(openingLead: -0.18), // Reservoir
         24: .init(openingLead: -0.20), // Rail cars
         25: .init(openingLead: 0.16),  // Treatment tanks
+        28: .init(openingLead: 0),     // Center opening combat; enable contour treatment
         29: .init(openingLead: -0.16), // Containment machinery
     ]
 
+    // Only the three expanded survival floors receive this texture treatment.
+    // Preserve the previously accepted tactical-room artwork and settings.
     func cameraLead(pilot: CGPoint, entry: CGPoint, visibleWidth: CGFloat) -> CGFloat {
         let distance = hypot(pilot.x - entry.x, pilot.y - entry.y)
         let weight = max(0, 1 - distance / max(1, visibleWidth * 0.62))
