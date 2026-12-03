@@ -2804,7 +2804,7 @@ final class OutpostScene: SKScene {
                     safeTop: (view?.safeAreaInsets.top ?? 0) + 22,
                     safeBottom: view?.safeAreaInsets.bottom ?? 0)
                 let scale = arena.yScale
-                let gateRise = gate.calculateAccumulatedFrame().maxY - gate.position.y
+                let gateRise = frostPortalRise(for: gate)
                 let fitted = WorldOnePortalFraming.make(pilot: pilot.position, gate: gate.position,
                     viewport: viewport, scale: scale, offset: arena.position, gateRise: gateRise)
                 // Leave the source texture covering the top of the scene.
@@ -2824,6 +2824,15 @@ final class OutpostScene: SKScene {
             arena.position = presentation.offset
             passageGate.alpha = presentation.visible ? 1 : 0
         }
+    }
+
+    private func frostPortalRise(for gate: SKShapeNode) -> CGFloat {
+        // Portal children are measured in gate-local coordinates, so camera
+        // offset and scale cannot be counted twice before the first draw.
+        if gate === extractionPortal {
+            return (gate.childNode(withName: "extractionBeaconBeam")?.frame.maxY ?? 73) + 7
+        }
+        return gate.childNode(withName: "approvedCampaignPortalArt")?.frame.maxY ?? 124
     }
 
     override func didChangeSize(_ oldSize: CGSize) { layout() }
@@ -8362,9 +8371,11 @@ final class OutpostScene: SKScene {
             updateArenaCamera(delta: 1)
             let gate = room.isSurvival ? extractionPortal : passageGate
             let safeTop = size.height - (view?.safeAreaInsets.top ?? 0) - 128
-            let top = gate.calculateAccumulatedFrame().maxY * arena.yScale + arena.position.y
-            precondition(phase == .gate && gate.position == room.exit &&
-                         !gate.isHidden && gate.alpha == 1 && top <= safeTop + 1)
+            let top = (gate.position.y + frostPortalRise(for: gate)) * arena.yScale + arena.position.y
+            precondition(phase == .gate, "Frost gate fixture stayed in \(phase)")
+            precondition(gate.position == room.exit, "Frost portal \(gate.position) != exit \(room.exit)")
+            precondition(!gate.isHidden && gate.alpha == 1 && top <= safeTop + 1,
+                         "Frost portal frame: hidden=\(gate.isHidden) alpha=\(gate.alpha) top=\(top) limit=\(safeTop) scale=\(arena.yScale)")
         }
         arena.isPaused = true
         markAuthoredCapture()
@@ -10889,6 +10900,9 @@ final class OutpostScene: SKScene {
         // Exactly one exit is visible: tactical and defense rooms use the
         // upright campaign portal, never the timed-survival rescue orb.
         extractionPortal.isHidden = true
+        if selectedWorld.id == AuthoredCampaignRoom.frostWorldID, let room = authoredCampaignRoom {
+            passageGate.position = room.exit
+        }
         passageGate.isHidden = false
         passageGate.fillColor = .clear
         (passageGate.children.first(where: { $0 is SKLabelNode }) as? SKLabelNode)?.text = "ENTER"
