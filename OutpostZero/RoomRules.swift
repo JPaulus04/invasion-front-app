@@ -164,8 +164,8 @@ enum WorldOnePortalFraming {
         let visible: Bool
     }
     static func make(pilot: CGPoint, gate: CGPoint, viewport: CGRect,
-                     scale: CGFloat, offset: CGPoint) -> Presentation {
-        let portalCeiling = viewport.maxY - (gate.y+128)*scale
+                     scale: CGFloat, offset: CGPoint, gateRise: CGFloat = 128) -> Presentation {
+        let portalCeiling = viewport.maxY - (gate.y + gateRise) * scale
         let pilotFloor = viewport.minY - (pilot.y-44)*scale
         // Approach the portal's headroom continuously while retaining the
         // pilot and health bar. Waiting until both fit before applying the

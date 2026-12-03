@@ -470,7 +470,7 @@ final class OutpostScene: SKScene {
         return WorldOneRoomGeometry.make(room: wave, playerWidth: 28, encounter: encounter)
     }
     private var roomBounds: CGRect {
-        if let room = authoredToxicRoom { return room.landscape.frame.insetBy(dx: 12, dy: 12) }
+        if let room = authoredCampaignRoom { return room.landscape.frame.insetBy(dx: 12, dy: 12) }
         if let layout = worldOneLiveLayout {
             let original = RoomRules.bounds(for: size)
             return CGRect(x: original.midX - layout.bounds.width / 2,
@@ -482,7 +482,7 @@ final class OutpostScene: SKScene {
     // One shared exit anchor for initial layout and subsequent room transitions.
     // The artwork stays inset against the far wall, rather than floating in combat.
     private var authoredGatePosition: CGPoint {
-        if let room = authoredToxicRoom { return room.exit }
+        if let room = authoredCampaignRoom { return room.exit }
         if let layout = worldOneLiveLayout, let exit = layout.exit {
             return CGPoint(x: roomBounds.minX + exit.x,
                            y: roomBounds.minY + exit.y)
@@ -491,7 +491,7 @@ final class OutpostScene: SKScene {
                        y: roomBounds.maxY - (worldMapIndex == 0 ? 14 : 112))
     }
     private var entryPoint: CGPoint {
-        if let room = authoredToxicRoom { return room.entry }
+        if let room = authoredCampaignRoom { return room.entry }
         if let layout = worldOneLiveLayout {
             let b = roomBounds
             return CGPoint(x: b.minX + layout.entry.x, y: b.minY + layout.entry.y)
@@ -1746,19 +1746,15 @@ final class OutpostScene: SKScene {
                 pilot.position = room.exit
                 updateArenaCamera(delta: 1)
             }
-            // Debug-only proof that the captured framebuffer belongs to this fixture.
-            let captureProof = SKNode()
-            captureProof.name = "toxicCaptureProof"
-            captureProof.zPosition = 100000
-            captureProof.position = CGPoint(x: 12, y: size.height / 2)
-            for (index, color) in [UIColor.magenta, UIColor.cyan].enumerated() {
-                let tile = SKSpriteNode(color: color, size: CGSize(width: 8, height: 8))
-                tile.position = CGPoint(x: 0, y: CGFloat(index) * 8)
-                captureProof.addChild(tile)
-            }
-            addChild(captureProof)
+            markAuthoredCapture()
             print("[TOXIC AUTHORED READY] floor=\(wave) asset=\(room.landscape.asset) patches=\(blocked.count)")
             fflush(stdout)
+        }
+        if let argument = ProcessInfo.processInfo.arguments.first(where: {
+            $0.hasPrefix("-captureFrostAuthoredFloor=")
+        }) {
+            let selection = String(argument.dropFirst("-captureFrostAuthoredFloor=".count))
+            captureFrostAuthoredFloor(selection)
         }
         if ProcessInfo.processInfo.arguments.contains("-captureAuthoredRoomPilot") {
             captureBuild341("2-1")
@@ -2726,22 +2722,30 @@ final class OutpostScene: SKScene {
         return (zoom, CGPoint(x: center.x*(1-zoom), y: center.y*(1-zoom)))
     }
 
-    // Keep only the current authored texture and its mapped collision data.
-    private var cachedToxicFloor: Int?
-    private var cachedToxicRoom: ToxicRoomMap?
+    // Keep only the current authored texture and collision graph.
+    private var authoredRoomKey: (worldID: Int, floor: Int)?
+    private var cachedAuthoredRoom: AuthoredCampaignRoom?
 
-    private var authoredToxicRoom: ToxicRoomMap? {
-        guard selectedWorld.id == 1 && (1...30).contains(wave) else {
-            cachedToxicFloor = nil
-            cachedToxicRoom = nil
+    private var authoredCampaignRoom: AuthoredCampaignRoom? {
+        let worldID = selectedWorld.id
+        let legacyFrost = worldID == AuthoredCampaignRoom.frostWorldID &&
+            ProcessInfo.processInfo.arguments.contains("-captureBuild342LegacyEnvironment")
+        guard (worldID == 1 || worldID == AuthoredCampaignRoom.frostWorldID),
+              (1...30).contains(wave), !legacyFrost else {
+            authoredRoomKey = nil
+            cachedAuthoredRoom = nil
             return nil
         }
-        if cachedToxicFloor != wave {
-            cachedToxicFloor = wave
+        if authoredRoomKey?.worldID != worldID || authoredRoomKey?.floor != wave {
+            authoredRoomKey = (worldID, wave)
             let survival = SurvivalEncounterRules.kind(world: worldMapIndex, room: wave) == .survival
-            cachedToxicRoom = ToxicRoomMap.make(floor: wave, survival: survival)
+            cachedAuthoredRoom = AuthoredCampaignRoom.make(worldID: worldID, floor: wave, survival: survival)
         }
-        return cachedToxicRoom
+        return cachedAuthoredRoom
+    }
+
+    private var authoredToxicRoom: AuthoredCampaignRoom? {
+        selectedWorld.id == 1 ? authoredCampaignRoom : nil
     }
 
     private var hasAuthoredTacticalScenery: Bool {
@@ -2760,14 +2764,13 @@ final class OutpostScene: SKScene {
             let cameraTarget = worldOneLiveLayout?.cameraTarget(for: pilot.position) ?? pilot.position
             target = WorldOneFraming.offset(pilot: cameraTarget, room: roomBounds,
                 size: size, safeTop: safeTop, safeBottom: safeBottom, horizontalMargin: 84)
-        } else if let room = authoredToxicRoom {
+        } else if let room = authoredCampaignRoom {
             // Fill the complete scene behind the transparent HUD. The HUD
             // safe area affects controls, not the authored terrain coverage.
             let viewport = CGRect(x: 0, y: 0, width: size.width,
                 height: max(160, size.height))
             // Preserve the expanded arena while showing more source pixels per viewport.
-            let referenceHeight = room.isSurvival ? ToxicRoomOneMap.worldFrame.height * 1.60
-                : room.landscape.frame.height
+            let referenceHeight = room.cameraReferenceHeight
             let visibleWidth = viewport.width * referenceHeight / viewport.height
             let lead = room.presentation?.cameraLead(
                 pilot: pilot.position, entry: room.entry, visibleWidth: visibleWidth) ?? 0
@@ -2794,6 +2797,23 @@ final class OutpostScene: SKScene {
         // portal artwork below the fixed HUD without changing its world-space
         // position or collision target. Clamp immediately so QA screenshots
         // and the first visible gate frame use the same safe framing.
+        if let room = authoredCampaignRoom, room.worldID == AuthoredCampaignRoom.frostWorldID {
+            let gate = activeEncounter == .survival ? extractionPortal : passageGate
+            if !gate.isHidden {
+                let viewport = WorldOneFraming.viewport(size: size,
+                    safeTop: (view?.safeAreaInsets.top ?? 0) + 22,
+                    safeBottom: view?.safeAreaInsets.bottom ?? 0)
+                let scale = arena.yScale
+                let gateRise = gate.calculateAccumulatedFrame().maxY - gate.position.y
+                let fitted = WorldOnePortalFraming.make(pilot: pilot.position, gate: gate.position,
+                    viewport: viewport, scale: scale, offset: arena.position, gateRise: gateRise)
+                // Leave the source texture covering the top of the scene.
+                let minY = size.height - room.landscape.frame.maxY * scale
+                arena.position.y = max(minY, fitted.offset.y)
+                let top = (gate.position.y + gateRise) * scale + arena.position.y
+                gate.alpha = fitted.visible && top <= viewport.maxY + 1 ? 1 : 0
+            }
+        }
         if worldMapIndex == 0 && wave > 0 && !passageGate.isHidden {
             let safeViewport = WorldOneFraming.viewport(
                 size: size, safeTop: view?.safeAreaInsets.top ?? 0,
@@ -2814,7 +2834,7 @@ final class OutpostScene: SKScene {
         if !zoneScenery.children.isEmpty { updateZoneScenery(zoneIndex) }
         // World 1 shoulders have no separate hazard drawing now. Their
         // collision patches must still follow a resized room's new origin.
-        if (worldMapIndex == 0 && wave > 0) || authoredToxicRoom != nil || !hazardScenery.children.isEmpty { rebuildTerrainHazards() }
+        if (worldMapIndex == 0 && wave > 0) || authoredCampaignRoom != nil || !hazardScenery.children.isEmpty { rebuildTerrainHazards() }
         if wave == 0 && phase == .ready { pilot.position = entryPoint }
         updateArenaCamera(delta: 1)
         // One utility row and a slim progress row, below the device safe area.
@@ -3132,7 +3152,7 @@ final class OutpostScene: SKScene {
         // overlaps this headline, so show the result once after resolution.
         survivalClock.isHidden = !objectiveActive ||
             (roomCleared && phase == .gate && (activeEncounter == .equipmentDefense ||
-                (authoredToxicRoom != nil && !passageGate.isHidden)))
+                (authoredCampaignRoom != nil && !passageGate.isHidden)))
         // Mission status is the primary combat readout, not tertiary metadata.
         // Scale it before the existing fit-to-width guard below.
         survivalClock.fontSize = size.width < 390 ? 14 : 16
@@ -4713,7 +4733,7 @@ final class OutpostScene: SKScene {
                     frame: $0.offsetBy(dx: roomBounds.minX, dy: roomBounds.minY), outline: [])
             }
         }
-        if let room = authoredToxicRoom {
+        if let room = authoredCampaignRoom {
             roomHazards = room.patches
             for patch in room.patches where patch.kind == .acid {
                 let shape = SKShapeNode(path: patch.outlinePath())
@@ -5797,14 +5817,14 @@ final class OutpostScene: SKScene {
         }
         expandedArenaPreview = activeEncounter == .survival || retainQACamera
         arena.childNode(withName: "expandedArenaPreviewGround")?.removeFromParent()
-        if expandedArenaPreview && worldMapIndex != 0 && authoredToxicRoom == nil {
+        if expandedArenaPreview && worldMapIndex != 0 && authoredCampaignRoom == nil {
             installArenaPreviewGround()
         }
         pilot.position = entryPoint
+        extractionPortal.isHidden = true
         updateArenaCamera(delta: 1)
         // Seat the exit against the far boundary rather than in the arena center.
         passageGate.position = authoredGatePosition
-        extractionPortal.isHidden = true
         checkpointButton.position = CGPoint(
             x: size.width / 2, y: RoomRules.bounds(for: size).minY + 25)
         if !isCaptureMode {
@@ -6283,7 +6303,7 @@ final class OutpostScene: SKScene {
     }
 
     private func updateZoneScenery(_ requestedZone: Int) {
-        if let room = authoredToxicRoom {
+        if let room = authoredCampaignRoom {
             zoneScenery.removeAllChildren()
             arena.childNode(withName: "campaignExterior")?.removeFromParent()
             arena.childNode(withName: "expandedArenaPreviewGround")?.isHidden = true
@@ -7158,7 +7178,7 @@ final class OutpostScene: SKScene {
                                               patches: roomHazards) else { return nil }
             return sample
         }
-        if let room = authoredToxicRoom {
+        if let room = authoredCampaignRoom {
             guard let placement = room.spawn(radius: radius, pilot: pilot.position,
                                              slot: spawned, isBoss: isBoss) else {
                 spawned = max(0, spawned - 1)
@@ -7866,7 +7886,7 @@ final class OutpostScene: SKScene {
             // Melee foes attack the device. Shooters still target the pilot.
             let pursuitTarget = activeEncounter == .equipmentDefense &&
                 enemy.behavior < 4 ? defenseDevice.position : pilot.position
-            let authoredWaypoint = authoredToxicRoom?.waypoint(from: current, to: pursuitTarget,
+            let authoredWaypoint = authoredCampaignRoom?.waypoint(from: current, to: pursuitTarget,
                                                                radius: enemy.radius)
             let waypoint = authoredWaypoint ?? TerrainHazards.navigationTarget(
                 from: current, toward: pursuitTarget,
@@ -8294,6 +8314,64 @@ final class OutpostScene: SKScene {
         fflush(stdout)
     }
 
+    private func markAuthoredCapture() {
+        // Debug-only proof that the captured framebuffer belongs to this fixture.
+        let captureProof = SKNode()
+        captureProof.name = "authoredCaptureProof"
+        captureProof.zPosition = 100000
+        captureProof.position = CGPoint(x: 12, y: size.height / 2)
+        for (index, color) in [UIColor.magenta, UIColor.cyan].enumerated() {
+            let tile = SKSpriteNode(color: color, size: CGSize(width: 8, height: 8))
+            tile.position = CGPoint(x: 0, y: CGFloat(index) * 8)
+            captureProof.addChild(tile)
+        }
+        addChild(captureProof)
+    }
+
+    private func captureFrostAuthoredFloor(_ selection: String) {
+        let parts = selection.split(separator: "-")
+        precondition(parts.count == 1 || (parts.count == 2 && parts[1] == "gate"))
+        let floor = String(parts[0])
+        captureBuild341("3-" + floor)
+        guard let room = authoredCampaignRoom, room.worldID == AuthoredCampaignRoom.frostWorldID else {
+            preconditionFailure("Missing authored Frost Expanse map for floor " + floor)
+        }
+        precondition(zoneScenery.children.count == 1 &&
+                     zoneScenery.childNode(withName: "authoredRoomLandscape") != nil &&
+                     arena.childNode(withName: "roomArtwork")?.isHidden == true &&
+                     hazardScenery.children.isEmpty)
+        precondition(roomBounds.contains(room.entry) && roomBounds.contains(room.exit) &&
+                     TerrainHazards.spawnAllowed(room.entry, radius: 12, patches: room.patches) &&
+                     TerrainHazards.spawnAllowed(room.exit, radius: 12, patches: room.patches) &&
+                     room.waypoint(from: room.entry, to: room.exit, radius: 12) != nil)
+        precondition(!enemies.isEmpty && enemies.allSatisfy {
+            TerrainHazards.spawnAllowed($0.node.position, radius: $0.radius, patches: room.patches) &&
+                room.waypoint(from: $0.node.position, to: room.entry, radius: $0.radius) != nil
+        })
+        if parts.count == 2 {
+            precondition(wave < worldWaveCount)
+            enemies.forEach { $0.node.removeFromParent() }
+            enemies.removeAll()
+            bossNode = nil
+            spawned = waveTarget
+            roomCleared = true
+            pilot.position = CGPoint(x: room.exit.x, y: room.exit.y - 70)
+            precondition(TerrainHazards.extractionApproachIsClear(from: pilot.position,
+                to: room.exit, patches: room.patches))
+            showZoneGate()
+            updateArenaCamera(delta: 1)
+            let gate = room.isSurvival ? extractionPortal : passageGate
+            let safeTop = size.height - (view?.safeAreaInsets.top ?? 0) - 128
+            let top = gate.calculateAccumulatedFrame().maxY * arena.yScale + arena.position.y
+            precondition(phase == .gate && gate.position == room.exit &&
+                         !gate.isHidden && gate.alpha == 1 && top <= safeTop + 1)
+        }
+        arena.isPaused = true
+        markAuthoredCapture()
+        print("[FROST AUTHORED READY] fixture=\(selection) asset=\(room.landscape.asset) patches=\(room.patches.count)")
+        fflush(stdout)
+    }
+
     /// Presentation-only QA fixture; the ordinary game never invokes it.
     private func captureBuild342Hazards(_ selection: String) {
         let parts = selection.split(separator: "-")
@@ -8508,7 +8586,7 @@ final class OutpostScene: SKScene {
             build341FrameTimes.append(time - previous)
         }
         build341PreviousFrame = time
-        if let room = authoredToxicRoom, room.isSurvival, !room.anchors.isEmpty {
+        if let room = authoredCampaignRoom, room.isSurvival, !room.anchors.isEmpty {
             let target = room.anchors[(Int(combatTime / 4) * 13) % room.anchors.count]
             movementTarget = room.waypoint(from: pilot.position, to: target, radius: 12)
         } else {
@@ -10559,7 +10637,7 @@ final class OutpostScene: SKScene {
     private func qaExitTarget() -> CGPoint {
         let destination = activeEncounter == .survival
             ? extractionPortal.position : passageGate.position
-        if let waypoint = authoredToxicRoom?.waypoint(from: pilot.position, to: destination, radius: 12) {
+        if let waypoint = authoredCampaignRoom?.waypoint(from: pilot.position, to: destination, radius: 12) {
             return waypoint
         }
         if qaExitWaypoints.isEmpty {
@@ -10764,7 +10842,8 @@ final class OutpostScene: SKScene {
         // Spawn within walking distance, but not on top of the pilot, water
         // or rubble. This does not require killing the remaining enemies.
         if extractionPortal.isHidden {
-            extractionPortal.position = authoredToxicRoom?.exit ?? TerrainHazards.extractionPosition(
+            extractionPortal.alpha = 1
+            extractionPortal.position = authoredCampaignRoom?.exit ?? TerrainHazards.extractionPosition(
                 near: pilot.position, in: roomBounds, patches: roomHazards)
         }
         extractionPortal.strokeColor = worldMapIndex == 1 ? .systemTeal :

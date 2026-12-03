@@ -1,7 +1,11 @@
 import SpriteKit
 
 /// A room's source artwork and all gameplay placements share one transform.
-struct ToxicRoomMap {
+struct AuthoredCampaignRoom {
+    static let frostWorldID = 3
+
+    let worldID: Int
+    let cameraReferenceHeight: CGFloat
     let landscape: AuthoredRoomLandscape
     let texture: SKTexture
     let entry: CGPoint
@@ -24,34 +28,45 @@ struct ToxicRoomMap {
         let exit: [Int]
         let navigation: [[Int]]
 
-        private static let catalog: [Trace] = {
-            guard let url = Bundle.main.url(forResource: "toxic_room_maps", withExtension: "json"),
+        private static func load(_ resource: String, floors: ClosedRange<Int>) -> [Trace] {
+            guard let url = Bundle.main.url(forResource: resource, withExtension: "json"),
                   let data = try? Data(contentsOf: url),
                   let traces = try? JSONDecoder().decode([Trace].self, from: data),
-                  traces.map(\.floor) == Array(2...30) else { return [] }
+                  traces.map(\.floor) == Array(floors) else { return [] }
             return traces
-        }()
+        }
 
-        static func room(_ floor: Int) -> Self? {
-            guard (2...30).contains(floor), !catalog.isEmpty else { return nil }
-            return catalog[floor - 2]
+        private static let toxic = load("toxic_room_maps", floors: 2...30)
+        private static let frost = load("frost_room_maps", floors: 1...30)
+
+        static func room(_ floor: Int, worldID: Int) -> Self? {
+            if worldID == 1 && (2...30).contains(floor) && !toxic.isEmpty { return toxic[floor - 2] }
+            if worldID == AuthoredCampaignRoom.frostWorldID && (1...30).contains(floor) && !frost.isEmpty {
+                return frost[floor - 1]
+            }
+            return nil
         }
     }
 
-    static func make(floor: Int, survival: Bool) -> Self? {
-        let trace = Trace.room(floor)
-        guard floor == 1 || trace != nil else { return nil }
+    static func make(worldID: Int, floor: Int, survival: Bool) -> Self? {
+        let trace = Trace.room(floor, worldID: worldID)
+        let pilot = worldID == 1 && floor == 1
+        guard pilot || trace != nil else { return nil }
         let asset = trace?.asset ?? ToxicRoomOneMap.asset
         guard let url = Bundle.main.url(forResource: asset, withExtension: "png"),
               let image = UIImage(contentsOfFile: url.path),
               image.size == CGSize(width: CGFloat(trace?.width ?? 1448),
                                    height: CGFloat(trace?.height ?? 1086)) else { return nil }
 
-        let presentation = ToxicRoomPresentation.refinement[floor]
+        let presentation = worldID == 1 ? ToxicRoomPresentation.refinement[floor] : nil
         let texture = survival && presentation != nil
             ? ToxicRoomPresentation.survivalTexture(from: image) : SKTexture(image: image)
         texture.filteringMode = .linear
-        let height = ToxicRoomOneMap.worldFrame.height * (survival ? 2.42 : 1)
+        let frost = worldID == frostWorldID
+        let height: CGFloat = frost ? (survival ? 1480 : 1040)
+            : ToxicRoomOneMap.worldFrame.height * (survival ? 2.42 : 1)
+        let referenceHeight: CGFloat = frost ? (survival ? 940 : 780)
+            : (survival ? ToxicRoomOneMap.worldFrame.height * 1.60 : height)
         let width = height * image.size.width / image.size.height
         let bounds = CGRect(x: 0, y: 0, width: width, height: height)
         guard let landscape = AuthoredRoomLandscape.make(asset: asset,
@@ -59,7 +74,8 @@ struct ToxicRoomMap {
 
         guard let trace else {
             guard let patches = ToxicRoomOneMap.patches(in: landscape) else { return nil }
-            return Self(landscape: landscape, texture: texture,
+            return Self(worldID: worldID, cameraReferenceHeight: referenceHeight,
+                        landscape: landscape, texture: texture,
                         entry: landscape.worldPoint(ToxicRoomOneMap.entry),
                         exit: landscape.worldPoint(ToxicRoomOneMap.exit),
                         patches: patches, anchors: [], isPilot: true, isSurvival: false, presentation: nil, routes: nil)
@@ -69,6 +85,10 @@ struct ToxicRoomMap {
             CGPoint(x: CGFloat(coordinate[0]) / 100, y: CGFloat(coordinate[1]) / 100)
         }
 
+        guard (trace.solid + trace.acid).allSatisfy({ polygon in
+            polygon.count >= 3 && polygon.allSatisfy { $0.count == 2 }
+        }), trace.entry.count == 2, trace.exit.count == 2,
+            trace.navigation.allSatisfy({ $0.count == 2 }) else { return nil }
         let solids = trace.solid.compactMap {
             landscape.patch(kind: .rubble, vertices: $0.map(uv))
         }
@@ -84,7 +104,8 @@ struct ToxicRoomMap {
         let grid = rows.flatMap { y in columns.map { x in [x, y] } }
         let anchors = (trace.navigation + grid).map { landscape.worldPoint(uv($0)) }
             .filter { isSafe($0, radius: 14, patches: patches) }
-        return Self(landscape: landscape, texture: texture, entry: entry, exit: exit,
+        return Self(worldID: worldID, cameraReferenceHeight: referenceHeight,
+                        landscape: landscape, texture: texture, entry: entry, exit: exit,
                     patches: patches, anchors: anchors, isPilot: false, isSurvival: survival,
                     presentation: presentation, routes: Routes(anchors: anchors, solids: solids))
     }

@@ -19,7 +19,7 @@ def wait_for_log(path, check, timeout=45):
     raise AssertionError(f"Missing expected simulator events in {path}\n{log}")
 
 
-def capture_verified_screenshot(device, path, *, battlefield=False):
+def capture_verified_screenshot(device, path, *, battlefield=False, min_band_entropy=5):
     """Retry a failed read-only capture on the same running encounter."""
     max_attempts = 4 if battlefield else 2
     for attempt in range(1, max_attempts + 1):
@@ -46,7 +46,7 @@ def capture_verified_screenshot(device, path, *, battlefield=False):
                     cyan = sum(r < 45 and g > 210 and b > 210 for r, g, b in pixels)
                     if min(magenta, cyan) < 2:
                         raise ValueError("Missing authored fixture framebuffer identity")
-                    if min(band.entropy() for band in bands) < 5:
+                    if min(band.entropy() for band in bands) < min_band_entropy:
                         raise ValueError("Gameplay has not replaced the launch surface")
         except (subprocess.TimeoutExpired, subprocess.CalledProcessError, OSError, ValueError) as exc:
             print(f"::warning::Screenshot attempt {attempt} failed: {exc}", flush=True)

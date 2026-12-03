@@ -31,10 +31,10 @@ def verify_image(source, size, digest, bundle):
         assert hashlib.sha256(copies[0].read_bytes()).hexdigest() == digest, source
 
 
-def inspect_map(trace):
+def inspect_map(trace, *, survival_floors=SURVIVAL, standard_height=675, survival_height=675 * 2.42):
     floor = trace["floor"]
-    survival = floor in SURVIVAL
-    height = 675 * (2.42 if survival else 1)
+    survival = floor in survival_floors
+    height = survival_height if survival else standard_height
     width = height * trace["width"] / trace["height"]
 
     def position(pair):
@@ -60,7 +60,7 @@ def inspect_map(trace):
     points = trace["navigation"] + [[x, y] for y in rows for x in columns]
     anchors = [position(pair) for pair in points]
     anchors = [point for point in anchors if solid.distance(Point(point)) > 22
-               and acid.distance(Point(point)) > 14]
+               and (acid.is_empty or acid.distance(Point(point)) > 14)]
 
     def routed_points(radius):
         # Use the same authored anchors as runtime, with continuous segments.
