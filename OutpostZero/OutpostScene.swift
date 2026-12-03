@@ -2770,10 +2770,22 @@ final class OutpostScene: SKScene {
             let viewport = CGRect(x: 0, y: 0, width: size.width,
                 height: max(160, size.height))
             // Preserve the expanded arena while showing more source pixels per viewport.
-            let referenceHeight = room.cameraReferenceHeight
+            let frostEntry = room.worldID == AuthoredCampaignRoom.frostWorldID && phase == .playing
+            var referenceHeight = room.cameraReferenceHeight
+            var landmarkLead: CGFloat = 0
+            if frostEntry && wave == 15 {
+                // The telescope is on the upper-left terrace. Ease back into
+                // the normal tracking view as the pilot leaves the entry.
+                let entryWeight = max(0, 1 - hypot(pilot.position.x - room.entry.x,
+                    pilot.position.y - room.entry.y) / (room.landscape.frame.height * 0.35))
+                referenceHeight += (room.landscape.frame.height - referenceHeight) * entryWeight
+                landmarkLead = -0.28 * entryWeight
+            } else if frostEntry && wave == 17 {
+                referenceHeight = room.cameraReferenceHeight * 1.20
+            }
             let visibleWidth = viewport.width * referenceHeight / viewport.height
             let lead = room.presentation?.cameraLead(
-                pilot: pilot.position, entry: room.entry, visibleWidth: visibleWidth) ?? 0
+                pilot: pilot.position, entry: room.entry, visibleWidth: visibleWidth) ?? landmarkLead
             let presentation = room.landscape.geometry.camera(viewport: viewport, pilot: pilot.position,
                 overview: ProcessInfo.processInfo.arguments.contains("-authoredPilotOverview"),
                 referenceHeight: referenceHeight, horizontalLead: lead)
@@ -5891,6 +5903,10 @@ final class OutpostScene: SKScene {
                 : ([4, 9, 14, 19].contains(wave)
                     ? EncounterDirector.title(room: wave)
                     : labels[activeZone])
+            if wave == 10 && authoredCampaignRoom?.worldID == AuthoredCampaignRoom.frostWorldID {
+                // Keep the introduction between the pilot and the Crusher, below the boss HUD.
+                zoneBanner.position.y = size.height * 0.54
+            }
             zoneBanner.fontColor = wave == worldWaveCount ? .systemYellow : .white
             zoneBanner.alpha = 1
             zoneBanner.run(.sequence([.wait(forDuration: 1.6), .fadeOut(withDuration: 0.5)]))
