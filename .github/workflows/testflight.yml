@@ -248,6 +248,7 @@ jobs:
           "$RUNNER_TEMP/release-verify-venv/bin/python" scripts/verify_build341_bundle.py --bundle "$APP_BUNDLE_PATH"
           if (( RELEASE_BUILD_NUMBER >= 342 )); then
             "$RUNNER_TEMP/release-verify-venv/bin/python" scripts/check_build342_toxic_maps.py "$APP_BUNDLE_PATH"
+            "$RUNNER_TEMP/release-verify-venv/bin/python" scripts/check_frost_landscapes.py "$APP_BUNDLE_PATH"
             for world in 3 4; do
               "$RUNNER_TEMP/release-verify-venv/bin/python" scripts/validate_toxic_environment.py OutpostZero/ArtAssets --world "$world" --bundle "$APP_BUNDLE_PATH"
             done
