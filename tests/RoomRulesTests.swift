@@ -37,6 +37,12 @@ struct RoomRulesTests {
                     precondition(feet >= viewport.minY, "Entry health bar must remain visible")
                 }
                 let expanded = ArenaLayout.bounds(for: size)
+                let frame = WorldOneFraming.worldFrame(room: expanded)
+                let combatCap = WorldOneFraming.combatScale(proposed: 1, size: size,
+                    safeTop: safeTop, safeBottom: safeBottom)
+                let requiredCoverage = max(viewport.width / frame.width, viewport.height / frame.height)
+                precondition(zoom <= max(combatCap, requiredCoverage) + 0.001,
+                             "Zoom must not exceed the firing-range target except for terrain coverage")
                 for fx: CGFloat in [0, 0.5, 1] {
                     for fy: CGFloat in [0, 0.5, 1] {
                         let pilot = CGPoint(x: expanded.minX + expanded.width * fx,

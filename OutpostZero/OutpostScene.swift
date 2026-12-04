@@ -1128,7 +1128,7 @@ final class OutpostScene: SKScene {
             updateArenaCamera(delta: 1)
             let visible = WorldOneFraming.visibleWorldRect(offset: arena.position,
                 size: size, safeTop: self.view?.safeAreaInsets.top ?? 0,
-                safeBottom: self.view?.safeAreaInsets.bottom ?? 0)
+                safeBottom: self.view?.safeAreaInsets.bottom ?? 0, coverageRoom: roomBounds)
             // Rectangular boundary arithmetic has floating-point rounding:
             // an exact shoreline camera clamp may be a subpixel outside
             // CGRect.contains. Use a one-point rendering tolerance; strict
@@ -2503,7 +2503,10 @@ final class OutpostScene: SKScene {
         let cap = WorldOneFraming.combatScale(proposed: 1, size: size,
             safeTop: view?.safeAreaInsets.top ?? 0, safeBottom: view?.safeAreaInsets.bottom ?? 0,
             firingRange: autoFireRange)
-        precondition(arena.xScale <= cap + 0.001, "Combat camera exceeds visibility limit")
+        let limit = world == 1 ? WorldOneFraming.scale(size: size,
+            safeTop: view?.safeAreaInsets.top ?? 0, safeBottom: view?.safeAreaInsets.bottom ?? 0,
+            coverageRoom: activeEncounter == .survival ? roomBounds : nil) : cap
+        precondition(arena.xScale <= limit + 0.001, "Combat camera exceeds visibility limit")
         let visible = enemies.filter { combatTargetVisible($0.node.position) }.count
         let marker = SKNode()
         marker.zPosition = 100000
@@ -2777,9 +2780,11 @@ final class OutpostScene: SKScene {
     /// Fixed authored tactical framing reveals nonwalkable exterior art.
     /// No room coordinates, touch direction, collision or spawn rules change.
     private var authoredTacticalFraming: (scale: CGFloat, offset: CGPoint) {
-        let zoom = min(0.85, WorldOneFraming.scale(size: size,
-            safeTop: view?.safeAreaInsets.top ?? 0,
-            safeBottom: view?.safeAreaInsets.bottom ?? 0))
+        let safeTop = view?.safeAreaInsets.top ?? 0
+        let safeBottom = view?.safeAreaInsets.bottom ?? 0
+        let zoom = WorldOneFraming.combatScale(proposed: min(0.85, WorldOneFraming.scale(size: size,
+            safeTop: safeTop, safeBottom: safeBottom)), size: size,
+            safeTop: safeTop, safeBottom: safeBottom, firingRange: autoFireRange)
         let center = CGPoint(x: roomBounds.midX, y: roomBounds.midY)
         return (zoom, CGPoint(x: center.x*(1-zoom), y: center.y*(1-zoom)))
     }
@@ -2851,10 +2856,13 @@ final class OutpostScene: SKScene {
         if worldMapIndex == 0 && wave > 0 {
             let safeTop = view?.safeAreaInsets.top ?? 0
             let safeBottom = view?.safeAreaInsets.bottom ?? 0
-            arena.setScale(WorldOneFraming.scale(size: size, safeTop: safeTop, safeBottom: safeBottom))
+            let coverageRoom = activeEncounter == .survival ? roomBounds : nil
+            arena.setScale(WorldOneFraming.scale(size: size, safeTop: safeTop, safeBottom: safeBottom,
+                coverageRoom: coverageRoom))
             let cameraTarget = worldOneLiveLayout?.cameraTarget(for: pilot.position) ?? pilot.position
             target = WorldOneFraming.offset(pilot: cameraTarget, room: roomBounds,
-                size: size, safeTop: safeTop, safeBottom: safeBottom, horizontalMargin: 84)
+                size: size, safeTop: safeTop, safeBottom: safeBottom, horizontalMargin: 84,
+                coverageRoom: coverageRoom)
         } else if let room = authoredCampaignRoom {
             // Fill the complete scene behind the transparent HUD. The HUD
             // safe area affects controls, not the authored terrain coverage.
