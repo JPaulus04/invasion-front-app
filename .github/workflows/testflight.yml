@@ -152,6 +152,7 @@ jobs:
             if [ -z "${!name}" ]; then echo "::error::Missing secret: $name"; exit 1; fi
           done
       - name: Verify Apple access and unused build number before archiving
+        if: ${{ !inputs.verify_only }}
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
