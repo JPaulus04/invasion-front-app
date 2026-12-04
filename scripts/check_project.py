@@ -21,8 +21,20 @@ scene = (root / "OutpostZero" / "OutpostScene.swift").read_text(encoding="utf-8"
 for feature in ("spawnEnemy()", "shoot(at:", "completeWave()", "endGame()", "restart()", "actionButton(", "overlayButtons", "impact(at:", "healthBar.xScale", "damageFlash.run", "warning.text", "waveElapsed", "heldTouch = touch", "override func touchesMoved", "chainAttack(from: target", "chainLevel", "progress.earnXP", "showLevelUp()", "updateHostileAttacks", "repairCost", "BattlefieldArt.install"):
     if feature not in scene:
         errors.append(f"Missing gameplay feature: {feature}")
-if 'ArenaLayout.offset(for: pilot.position' not in scene or 'installArenaPreviewGround()' not in scene:
-    errors.append("Expanded arenas require bounded camera tracking and moving floor")
+# The shared authored camera now supplies bounded tracking at the actual combat scale.
+# Preserve the moving-floor check and verify the replacement camera's clamp and range cap.
+geometry = (root / "OutpostZero" / "AuthoredRoomGeometry.swift").read_text(encoding="utf-8")
+room_rules = (root / "OutpostZero" / "RoomRules.swift").read_text(encoding="utf-8")
+if not all(marker in scene for marker in (
+    'AuthoredRoomGeometry(frame: roomBounds).camera(viewport: safe',
+    'WorldOneFraming.combatScale(proposed: 1',
+    'installArenaPreviewGround()',
+    'ArenaLayout.follow(',
+)) or not all(marker in geometry for marker in (
+    'viewport.maxX - frame.maxX * zoom',
+    'viewport.maxY - frame.maxY * zoom',
+)) or '2 * firingRange + 40' not in room_rules:
+    errors.append("Expanded arenas require bounded camera tracking, combat visibility and moving floor")
 if 'arenaCaptureIdentity' not in scene:
     errors.append("Arena simulator captures must identify the actual camera view")
 if 'zoneBanner.fontSize = 13' not in scene:
