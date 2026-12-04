@@ -5,6 +5,16 @@ on:
   pull_request:
     paths:
       - 'OutpostZero/ArtAssets/world[234]_*.png'
+      - 'OutpostZero/world2_room01_authored.png'
+      - 'OutpostZero/AuthoredRoomLandscape.swift'
+      - 'OutpostZero/AuthoredRoomGeometry.swift'
+      - 'OutpostZero/ToxicRoomOneMap.swift'
+      - 'OutpostZero/AuthoredCampaignRoom.swift'
+      - 'OutpostZero/FrostLandscapes/**'
+      - 'OutpostZero/ToxicRoomPresentation.swift'
+      - 'OutpostZero/ToxicLandscapes/**'
+      - 'tests/AuthoredRoomGeometryTests.swift'
+      - 'tests/ToxicRoomOneMapTests.swift'
       - 'OutpostZero/OutpostScene.swift'
       - 'OutpostZero/WorldOneEnvironment*.swift'
       - 'OutpostZero/WorldShowcase.swift'
@@ -12,6 +22,7 @@ on:
       - 'assets/enemies/world2/**'
       - 'scripts/check_world2_simulator.py'
       - 'scripts/check_build342_*.py'
+      - 'scripts/check_frost_landscapes.py'
       - 'scripts/validate_toxic_environment.py'
       - '.github/workflows/environment-review.yml'
   workflow_dispatch:
@@ -20,15 +31,108 @@ on:
         description: Select world or hazard review
         type: choice
         default: toxic
-        options: [toxic, frost, iron, hazards, all]
+        options: [pilot, toxic, toxic-performance, frost, iron, hazards, all]
+      floors:
+        description: Authored floors or ranges to capture
+        type: string
+        default: '1-30'
+      simulator_runner:
+        description: Runner for the focused World 2 fixtures
+        type: choice
+        options: [macos-15, macos-15-intel]
+        default: macos-15
 concurrency:
-  group: environment-review-${{ github.ref }}-${{ inputs.world }}
+  group: environment-review-${{ github.ref }}-${{ inputs.world }}-${{ inputs.floors }}-${{ inputs.simulator_runner }}
   cancel-in-progress: true
 jobs:
-  world2:
-    if: github.event_name != 'workflow_dispatch' || inputs.world == 'toxic' || inputs.world == 'all'
+  authored-pilot-source:
+    if: github.event_name != 'workflow_dispatch' || inputs.world == 'pilot' || inputs.world == 'all' || (inputs.world == 'toxic' && inputs.floors == '1-30' && inputs.simulator_runner != 'macos-15-intel')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'Pillow>=11,<13'
+      - name: Inspect uploaded PNG and export actual source review
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          import hashlib, base64, io
+          p = Path("OutpostZero/world2_room01_authored.png")
+          with Image.open(p) as im:
+              assert im.format == "PNG"
+              im.verify()
+          with Image.open(p) as im:
+              im.load()
+              assert im.width > 0 and im.height > 0
+              print(f"AUTHORED_SOURCE {im.width}x{im.height} mode={im.mode} sha256={hashlib.sha256(p.read_bytes()).hexdigest()}")
+              im = im.convert("RGB")
+              im.thumbnail((500, 500))
+              im.save("authored-pilot-source.jpg", quality=88)
+              encoded = base64.b64encode(Path("authored-pilot-source.jpg").read_bytes()).decode()
+              for start in range(0, len(encoded), 1600):
+                  print("AUTHORED_THUMB " + encoded[start:start+1600])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: authored-pilot-source
+          path: authored-pilot-source.jpg
+  authored-pilot:
+    needs: authored-pilot-source
     runs-on: macos-15
     timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test shared authored coordinate geometry
+        run: |
+          swiftc OutpostZero/AuthoredRoomGeometry.swift tests/AuthoredRoomGeometryTests.swift -o "$RUNNER_TEMP/authored-room-geometry"
+          "$RUNNER_TEMP/authored-room-geometry"
+      - name: Test actual mapped collision and navigation
+        run: |
+          swiftc OutpostZero/AuthoredRoomGeometry.swift OutpostZero/AuthoredRoomLandscape.swift OutpostZero/ToxicRoomOneMap.swift OutpostZero/TerrainHazards.swift OutpostZero/RoomRules.swift tests/ToxicRoomOneMapTests.swift -o "$RUNNER_TEMP/toxic-room-one-map"
+          "$RUNNER_TEMP/toxic-room-one-map"
+      - name: Build Debug simulator app
+        run: |
+          set -eo pipefail
+          brew install xcodegen
+          python3 -m pip install --break-system-packages 'Pillow>=11'
+          python3 scripts/generate_icon.py
+          xcodegen generate
+          xcodebuild -project OutpostZero.xcodeproj -scheme OutpostZero -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO COMPRESS_PNG_FILES=NO STRIP_PNG_TEXT=NO build | tee authored-pilot-build.log
+          mkdir -p simulator-app
+          ditto DerivedData/Build/Products/Debug-iphonesimulator/OutpostZero.app simulator-app/OutpostZero.app
+      - name: Verify authored source is included byte-identically
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          p = Path("OutpostZero/world2_room01_authored.png")
+          copies = list(Path("simulator-app/OutpostZero.app").rglob(p.name))
+          assert len(copies) == 1, copies
+          assert hashlib.sha256(p.read_bytes()).digest() == hashlib.sha256(copies[0].read_bytes()).digest()
+          print("Authored pilot PNG is byte-identical in simulator bundle.")
+          PY
+      - name: Capture only authored World 2 Room 1
+        run: |
+          set -o pipefail
+          mkdir -p authored-pilot-review
+          python3 scripts/check_world2_simulator.py --pilot-only 2>&1 | tee authored-pilot-review/simulator.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: authored-pilot-simulator
+          path: |
+            authored-pilot-build.log
+            authored-pilot-review/
+  world2:
+    if: github.event_name != 'workflow_dispatch' || inputs.world == 'toxic' || inputs.world == 'toxic-performance' || inputs.world == 'all'
+    runs-on: ${{ inputs.simulator_runner || 'macos-15' }}
+    timeout-minutes: 45
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     steps:
@@ -41,16 +145,24 @@ jobs:
         run: |
           set -eo pipefail
           brew install xcodegen
-          python3 -m pip install --break-system-packages 'Pillow>=11'
+          python3 -m pip install --break-system-packages 'Pillow>=11' 'shapely>=2,<3'
           python3 scripts/generate_icon.py
           xcodegen generate
-          xcodebuild -project OutpostZero.xcodeproj -scheme OutpostZero -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO build | tee world2-build.log
+          xcodebuild -project OutpostZero.xcodeproj -scheme OutpostZero -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO COMPRESS_PNG_FILES=NO STRIP_PNG_TEXT=NO build | tee world2-build.log
+      - name: Verify all World 2 assets and mapped geometry
+        run: python3 scripts/check_build342_toxic_maps.py DerivedData/Build/Products/Debug-iphonesimulator/OutpostZero.app
       - name: Run focused simulator encounters
+        env:
+          TOXIC_REVIEW_FLOORS: ${{ inputs.floors || '1-30' }}
         run: |
           set -o pipefail
           mkdir -p simulator-app world2-review
           ditto DerivedData/Build/Products/Debug-iphonesimulator/OutpostZero.app simulator-app/OutpostZero.app
-          python3 scripts/check_world2_simulator.py 2>&1 | tee world2-review/simulator.log
+          if [ "${{ inputs.world }}" = toxic-performance ]; then
+            python3 scripts/check_world2_simulator.py --performance-only 2>&1 | tee world2-review/simulator.log
+          else
+            python3 scripts/check_world2_simulator.py --floors "$TOXIC_REVIEW_FLOORS" 2>&1 | tee world2-review/simulator.log
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -68,9 +180,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install 'Pillow>=11,<13'
-      - name: Require complete Frost asset set
-        run: python scripts/validate_toxic_environment.py OutpostZero/ArtAssets --world 3
+      - run: python -m pip install 'Pillow>=11,<13' 'shapely>=2,<3'
+      - name: Verify all thirty Frost landscapes and collision maps
+        run: python scripts/check_frost_landscapes.py
   frost-preview:
     needs: frost-asset-preflight
     runs-on: macos-15
@@ -82,7 +194,7 @@ jobs:
       - name: Build Debug simulator app
         run: |
           set -o pipefail
-          python3 -m pip install --break-system-packages 'Pillow>=11'
+          python3 -m pip install --break-system-packages 'Pillow>=11,<13' 'shapely>=2,<3'
           brew install xcodegen
           python3 scripts/generate_icon.py
           python3 scripts/generate_forest_art.py
@@ -92,27 +204,15 @@ jobs:
           xcodebuild -project OutpostZero.xcodeproj -scheme OutpostZero -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO COMPRESS_PNG_FILES=NO STRIP_PNG_TEXT=NO build | tee build342-frost-build.log
           mkdir simulator-app
           ditto DerivedData/Build/Products/Debug-iphonesimulator/OutpostZero.app simulator-app/OutpostZero.app
-      - name: Verify all ten real PNGs in simulator app
-        run: |
-          python3 scripts/validate_toxic_environment.py OutpostZero/ArtAssets --world 3
-          python3 - <<'PY'
-          from pathlib import Path
-          import hashlib
-          src = Path("OutpostZero/ArtAssets")
-          bundle = Path("simulator-app/OutpostZero.app")
-          files = list(src.glob("world3_ground_*.png")) + list(src.glob("world3_prop_*.png"))
-          assert len(files) == 10, len(files)
-          for f in files:
-              copies = list(bundle.rglob(f.name))
-              assert len(copies) == 1, (f.name, copies)
-              assert hashlib.sha256(f.read_bytes()).digest() == hashlib.sha256(copies[0].read_bytes()).digest(), f.name
-          print("All ten Frost candidate PNGs are byte-identical in the app bundle.")
-          PY
-      - name: Capture actual Frost renderer comparison
+      - name: Verify authored Frost resources in the iOS app
+        run: python3 scripts/check_frost_landscapes.py simulator-app/OutpostZero.app
+      - name: Capture Frost combat and portal approaches
+        env:
+          FROST_REVIEW_FLOORS: ${{ inputs.floors || '1-30' }}
         run: |
           set -o pipefail
           mkdir -p build342-frost-review
-          python3 scripts/check_build342_frost.py 2>&1 | tee build342-frost-review/simulator.log
+          python3 scripts/check_build342_frost.py --floors "$FROST_REVIEW_FLOORS" 2>&1 | tee build342-frost-review/simulator.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -194,7 +294,7 @@ jobs:
       - name: Build Debug simulator app
         run: |
           set -o pipefail
-          python3 -m pip install --break-system-packages 'Pillow>=11'
+          python3 -m pip install --break-system-packages 'Pillow>=11' 'shapely>=2,<3'
           brew install xcodegen
           python3 scripts/generate_icon.py
           python3 scripts/generate_forest_art.py
@@ -205,22 +305,8 @@ jobs:
           xcodebuild -project OutpostZero.xcodeproj -scheme OutpostZero -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO COMPRESS_PNG_FILES=NO STRIP_PNG_TEXT=NO build | tee build342-hazard-build.log
           mkdir simulator-app
           ditto DerivedData/Build/Products/Debug-iphonesimulator/OutpostZero.app simulator-app/OutpostZero.app
-      - name: Validate actual bundled Toxic candidate assets
-        run: |
-          python3 scripts/validate_toxic_environment.py OutpostZero/ArtAssets
-          python3 - <<'PY'
-          from pathlib import Path
-          import hashlib
-          src = Path("OutpostZero/ArtAssets")
-          bundle = Path("simulator-app/OutpostZero.app")
-          files = list(src.glob("world2_ground_*.png")) + list(src.glob("world2_prop_*.png"))
-          assert len(files) == 10, len(files)
-          for f in files:
-              copies = list(bundle.rglob(f.name))
-              assert len(copies) == 1, (f.name, copies)
-              assert hashlib.sha256(f.read_bytes()).digest() == hashlib.sha256(copies[0].read_bytes()).digest(), f.name
-          print("All ten actual candidate PNGs are in the app bundle, byte-identical.")
-          PY
+      - name: Validate authored Toxic assets and retired resource exclusion
+        run: python3 scripts/check_build342_toxic_maps.py simulator-app/OutpostZero.app
       - name: Capture actual renderer comparison
         run: |
           set -o pipefail
