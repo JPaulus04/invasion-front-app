@@ -796,6 +796,10 @@ final class OutpostScene: SKScene {
         layout()
         showReady()
         #if targetEnvironment(simulator)
+        if let argument = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("-captureReleaseCampaign=") }) {
+            captureReleaseCampaign(String(argument.dropFirst("-captureReleaseCampaign=".count)))
+            return
+        }
         if ProcessInfo.processInfo.arguments.contains("-captureDodgeAcceptanceScreenshot") {
             worldMapIndex = 0
             wave = 0
@@ -2459,6 +2463,64 @@ final class OutpostScene: SKScene {
         #endif
     }
 
+    #if targetEnvironment(simulator)
+    // This fixture is compiled in Release simulator builds, never in the
+    // device app. Use normal entry for Room 1 and the same startWave path for
+    // representative later encounters. No alternate renderer or camera.
+    private func captureReleaseCampaign(_ selection: String) {
+        let parts = selection.split(separator: "-")
+        precondition(parts.count == 2)
+        guard let world = Int(parts[0]), let floor = Int(parts[1]),
+              (1...4).contains(world), (1...30).contains(floor) else {
+            preconditionFailure("Invalid release campaign review")
+        }
+        worldMapIndex = world - 1
+        for previous in 0..<worldMapIndex { _ = WorldCatalog.recordVictory(previous, stars: 1) }
+        recovery.clear()
+        showReady()
+        if floor == 1 {
+            precondition(enterSelectedWorld())
+        } else {
+            wave = floor - 1
+            gateUnlocked = true
+            startWave()
+        }
+        precondition(wave == floor && phase == .playing)
+        let root = world == 1 ? "build338World" : (world == 4 ? "authoredIronWorld" : "authoredRoomLandscape")
+        precondition(zoneScenery.childNode(withName: root) != nil, "Wrong live landscape root")
+        precondition(arena.childNode(withName: "roomArtwork")?.isHidden == true, "Legacy art still visible")
+        if world == 2 || world == 3 {
+            precondition(authoredCampaignRoom != nil && zoneScenery.children.count == 1)
+        }
+        spawned = 1
+        spawnEnemy()
+        for enemy in enemies {
+            enemy.node.alpha = 1
+            enemy.node.childNode(withName: "spawnWarning")?.removeFromParent()
+        }
+        precondition(!enemies.isEmpty)
+        updateArenaCamera(delta: 1)
+        let cap = WorldOneFraming.combatScale(proposed: 1, size: size,
+            safeTop: view?.safeAreaInsets.top ?? 0, safeBottom: view?.safeAreaInsets.bottom ?? 0,
+            firingRange: autoFireRange)
+        precondition(arena.xScale <= cap + 0.001, "Combat camera exceeds visibility limit")
+        let visible = enemies.filter { combatTargetVisible($0.node.position) }.count
+        let marker = SKNode()
+        marker.zPosition = 100000
+        marker.position = CGPoint(x: 12, y: size.height / 2)
+        for (index, color) in [UIColor.magenta, UIColor.cyan].enumerated() {
+            let tile = SKSpriteNode(color: color, size: CGSize(width: 8, height: 8))
+            tile.position.y = CGFloat(index) * 8
+            marker.addChild(tile)
+        }
+        addChild(marker)
+        holdDefenseQAScreenshot = true
+        arena.isPaused = true
+        print("[RELEASE CAMPAIGN READY] world=\(world) floor=\(floor) root=\(root) asset=\(authoredCampaignRoom?.landscape.asset ?? root) zoom=\(arena.xScale) visible=\(visible)/\(enemies.count)")
+        fflush(stdout)
+    }
+    #endif
+
     var onFirstFrame: (() -> Void)?
     #if DEBUG
     private var build339FreezeRequested: Int?
@@ -2728,20 +2790,49 @@ final class OutpostScene: SKScene {
 
     private var authoredCampaignRoom: AuthoredCampaignRoom? {
         let worldID = selectedWorld.id
+        #if DEBUG && targetEnvironment(simulator)
         let legacyFrost = worldID == AuthoredCampaignRoom.frostWorldID &&
             ProcessInfo.processInfo.arguments.contains("-captureBuild342LegacyEnvironment")
+        #else
+        let legacyFrost = false
+        #endif
         guard (worldID == 1 || worldID == AuthoredCampaignRoom.frostWorldID),
               (1...30).contains(wave), !legacyFrost else {
             authoredRoomKey = nil
             cachedAuthoredRoom = nil
             return nil
         }
-        if authoredRoomKey?.worldID != worldID || authoredRoomKey?.floor != wave {
+        if cachedAuthoredRoom == nil || authoredRoomKey?.worldID != worldID || authoredRoomKey?.floor != wave {
             authoredRoomKey = (worldID, wave)
             let survival = SurvivalEncounterRules.kind(world: worldMapIndex, room: wave) == .survival
             cachedAuthoredRoom = AuthoredCampaignRoom.make(worldID: worldID, floor: wave, survival: survival)
         }
         return cachedAuthoredRoom
+    }
+
+    private func preparedLandscape(worldIndex: Int, floor: Int) -> AuthoredCampaignRoom? {
+        let id = WorldCatalog.info(worldIndex).id
+        return AuthoredCampaignRoom.make(worldID: id, floor: floor,
+            survival: SurvivalEncounterRules.kind(world: worldIndex, room: floor) == .survival)
+    }
+
+    private func requiresLandscape(worldIndex: Int, floor: Int) -> Bool {
+        let id = WorldCatalog.info(worldIndex).id
+        #if DEBUG && targetEnvironment(simulator)
+        if id == AuthoredCampaignRoom.frostWorldID &&
+            ProcessInfo.processInfo.arguments.contains("-captureBuild342LegacyEnvironment") { return false }
+        #endif
+        return AuthoredCampaignRoom.requiresAuthoredLandscape(worldID: id, floor: floor)
+    }
+
+    private func showLandscapeLoadFailure(floor: Int) {
+        print("[LANDSCAPE ERROR] refusing legacy gameplay world=\(worldMapIndex + 1) floor=\(floor)")
+        fflush(stdout)
+        arena.isPaused = true
+        arena.isHidden = true
+        showReady()
+        overlayText("ROOM \(floor) ART UNAVAILABLE", y: -210, fontSize: 15)
+        overlayText("Your saved progress is retained.", y: -230, fontSize: 12)
     }
 
     private var authoredToxicRoom: AuthoredCampaignRoom? {
@@ -2783,6 +2874,10 @@ final class OutpostScene: SKScene {
             } else if frostEntry && wave == 17 {
                 referenceHeight = room.cameraReferenceHeight * 1.20
             }
+            let cap = WorldOneFraming.combatScale(proposed: viewport.height / referenceHeight,
+                size: size, safeTop: view?.safeAreaInsets.top ?? 0,
+                safeBottom: view?.safeAreaInsets.bottom ?? 0, firingRange: autoFireRange)
+            referenceHeight = viewport.height / max(0.01, cap)
             let visibleWidth = viewport.width * referenceHeight / viewport.height
             let lead = room.presentation?.cameraLead(
                 pilot: pilot.position, entry: room.entry, visibleWidth: visibleWidth) ?? landmarkLead
@@ -2792,9 +2887,20 @@ final class OutpostScene: SKScene {
             arena.setScale(presentation.scale)
             target = presentation.offset
         } else if expandedArenaPreview {
-            arena.setScale(1)
-            target = ArenaLayout.offset(for: pilot.position, viewportSize: size)
+            let safe = WorldOneFraming.viewport(size: size,
+                safeTop: view?.safeAreaInsets.top ?? 0, safeBottom: view?.safeAreaInsets.bottom ?? 0)
+            let zoom = WorldOneFraming.combatScale(proposed: 1, size: size,
+                safeTop: view?.safeAreaInsets.top ?? 0, safeBottom: view?.safeAreaInsets.bottom ?? 0,
+                firingRange: autoFireRange)
+            let camera = AuthoredRoomGeometry(frame: roomBounds).camera(viewport: safe,
+                pilot: pilot.position, overview: false, referenceHeight: safe.height / max(0.01, zoom))
+            arena.setScale(camera.scale)
+            target = camera.offset
         } else if hasAuthoredTacticalScenery {
+            let framing = authoredTacticalFraming
+            arena.setScale(framing.scale)
+            target = framing.offset
+        } else if wave > 0 && worldMapIndex < WorldCatalog.playableCount {
             let framing = authoredTacticalFraming
             arena.setScale(framing.scale)
             target = framing.offset
@@ -2809,7 +2915,7 @@ final class OutpostScene: SKScene {
         // portal artwork below the fixed HUD without changing its world-space
         // position or collision target. Clamp immediately so QA screenshots
         // and the first visible gate frame use the same safe framing.
-        if let room = authoredCampaignRoom, room.worldID == AuthoredCampaignRoom.frostWorldID {
+        if let room = authoredCampaignRoom {
             let gate = activeEncounter == .survival ? extractionPortal : passageGate
             if !gate.isHidden {
                 let viewport = WorldOneFraming.viewport(size: size,
@@ -2820,8 +2926,9 @@ final class OutpostScene: SKScene {
                 let fitted = WorldOnePortalFraming.make(pilot: pilot.position, gate: gate.position,
                     viewport: viewport, scale: scale, offset: arena.position, gateRise: gateRise)
                 // Leave the source texture covering the top of the scene.
+                let coversScene = room.landscape.frame.height * scale >= size.height
                 let minY = size.height - room.landscape.frame.maxY * scale
-                arena.position.y = max(minY, fitted.offset.y)
+                arena.position.y = coversScene ? max(minY, fitted.offset.y) : fitted.offset.y
                 let top = (gate.position.y + gateRise) * scale + arena.position.y
                 gate.alpha = fitted.visible && top <= viewport.maxY + 1 ? 1 : 0
             }
@@ -3726,6 +3833,12 @@ final class OutpostScene: SKScene {
 
     private func recoverSavedRun() {
         guard let snapshot = recovery.load() else { showReady(); return }
+        if requiresLandscape(worldIndex: snapshot.worldIndex, floor: snapshot.room),
+           preparedLandscape(worldIndex: snapshot.worldIndex, floor: snapshot.room) == nil {
+            worldMapIndex = snapshot.worldIndex
+            showLandscapeLoadFailure(floor: snapshot.room)
+            return
+        }
         isRestoringRun = true
         worldMapIndex = snapshot.worldIndex
         restart()  // Clear remaining nodes without clearing saved recovery.
@@ -3747,6 +3860,7 @@ final class OutpostScene: SKScene {
         wave = snapshot.room - 1
         gateUnlocked = true
         startWave()
+        guard phase == .playing else { isRestoringRun = false; return }
         checkpointUsed = snapshot.checkpointUsed
         checkpointPresented = snapshot.checkpointPresented
         roomSalvageRecoveredCredit = snapshot.roomSalvageCredit
@@ -4723,7 +4837,7 @@ final class OutpostScene: SKScene {
         health = maximumHealth
         salvageBankedThisRun = 0
         startWave()
-        return true
+        return phase == .playing
     }
 
     private var authoredEnvironmentWorldID: Int? {
@@ -4775,6 +4889,10 @@ final class OutpostScene: SKScene {
                 hazardScenery.addChild(glow)
                 acidVisualNodes.append(shape)
             }
+            return
+        }
+        if requiresLandscape(worldIndex: worldMapIndex, floor: wave) {
+            roomHazards = []
             return
         }
         let authoredWorld = authoredEnvironmentWorldID
@@ -5745,6 +5863,17 @@ final class OutpostScene: SKScene {
     }
 
     private func startWave() {
+        // Preflight before changing combat, rewards or the saved checkpoint.
+        // The authored worlds may never silently enter the procedural renderer.
+        let nextFloor = wave + 1
+        var nextLandscape: AuthoredCampaignRoom?
+        if (wave == 0 || gateUnlocked), requiresLandscape(worldIndex: worldMapIndex, floor: nextFloor) {
+            nextLandscape = preparedLandscape(worldIndex: worldMapIndex, floor: nextFloor)
+            guard nextLandscape != nil else {
+                showLandscapeLoadFailure(floor: nextFloor)
+                return
+            }
+        }
         arena.isHidden = false
         settingsShortcut.isHidden = false
         hud.isHidden = false
@@ -5816,6 +5945,10 @@ final class OutpostScene: SKScene {
         clearOverlay()
         overlayBackdrop.isHidden = true
         wave += 1
+        if let nextLandscape {
+            authoredRoomKey = (selectedWorld.id, wave)
+            cachedAuthoredRoom = nextLandscape
+        }
         let scheduled = SurvivalEncounterRules.kind(world: worldMapIndex, room: wave)
         activeEncounter = scheduled == .survival || scheduled == .equipmentDefense
             ? scheduled : .tactical
@@ -6334,6 +6467,14 @@ final class OutpostScene: SKScene {
             arena.childNode(withName: "expandedArenaPreviewGround")?.isHidden = true
             arena.childNode(withName: "roomArtwork")?.isHidden = true
             zoneScenery.addChild(room.landscape.makeNode(texture: room.texture))
+            return
+        }
+        if requiresLandscape(worldIndex: worldMapIndex, floor: wave) {
+            zoneScenery.removeAllChildren()
+            hazardScenery.removeAllChildren()
+            arena.childNode(withName: "campaignExterior")?.removeFromParent()
+            arena.childNode(withName: "expandedArenaPreviewGround")?.isHidden = true
+            arena.childNode(withName: "roomArtwork")?.isHidden = true
             return
         }
         if worldMapIndex == 0 {
@@ -7816,7 +7957,8 @@ final class OutpostScene: SKScene {
         if combatTime - lastShot >= 0.42 / Double(fireRate + permanentRateBonus),
            let index = CombatRules.nearestActiveTarget(
                 count: enemies.count, origin: pilot.position, range: autoFireRange,
-                isActive: { combatTime >= enemies[$0].activeAt && !enemies[$0].worldTwoBurrowed && enemies[$0].health > 0 },
+                isActive: { combatTime >= enemies[$0].activeAt && !enemies[$0].worldTwoBurrowed &&
+                    enemies[$0].health > 0 && combatTargetVisible(enemies[$0].node.position) },
                 position: { enemies[$0].node.position }) {
             shoot(at: enemies[index].node.position, selectedIndex: index)
         }
@@ -9839,6 +9981,14 @@ final class OutpostScene: SKScene {
         }
         indicator.alpha = 1
         impact(at: foe.node.position, color: .systemCyan, destroyed: false)
+    }
+
+    private func combatTargetVisible(_ point: CGPoint) -> Bool {
+        let screen = CGPoint(x: point.x * arena.xScale + arena.position.x,
+                             y: point.y * arena.yScale + arena.position.y)
+        let safe = WorldOneFraming.viewport(size: size,
+            safeTop: view?.safeAreaInsets.top ?? 0, safeBottom: view?.safeAreaInsets.bottom ?? 0)
+        return safe.insetBy(dx: 6, dy: 6).contains(screen)
     }
 
     private func shoot(at point: CGPoint, selectedIndex index: Int) {

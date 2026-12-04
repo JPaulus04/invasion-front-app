@@ -86,7 +86,10 @@ jobs:
                       if int(os.environ["RELEASE_BUILD_NUMBER"]) >= 341:
                           scoped = get("actions/runs?head_sha=" + sha + "&per_page=100")["workflow_runs"]
                           waiting = []
-                          for name, required_job in (("Campaign and Progression Review", "campaign"), ("Environment Review", "world2")):
+                          required_scoped = [("Campaign and Progression Review", "campaign"), ("Environment Review", "world2")]
+                          if int(os.environ["RELEASE_BUILD_NUMBER"]) >= 344:
+                              required_scoped.append(("Environment Review", "release-campaign-camera"))
+                          for name, required_job in required_scoped:
                               matching = [candidate for candidate in scoped if candidate["name"] == name
                                           and candidate["event"] == "push" and candidate["head_sha"] == sha]
                               if not matching:

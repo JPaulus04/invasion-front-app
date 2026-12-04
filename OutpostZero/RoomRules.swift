@@ -125,10 +125,18 @@ enum WorldOneFraming {
         CGRect(x: room.minX - 20, y: room.minY - 34,
                width: room.width + 40, height: room.height + 166)
     }
+    // Preserve world-space combat range while fitting a full 260-unit firing
+    // radius on either side of a centered pilot, plus actor clearance.
+    static func combatScale(proposed: CGFloat, size: CGSize, safeTop: CGFloat, safeBottom: CGFloat,
+                            firingRange: CGFloat = 260) -> CGFloat {
+        let view = viewport(size: size, safeTop: safeTop, safeBottom: safeBottom)
+        return min(proposed, max(1, view.width - 16) / (2 * firingRange + 40))
+    }
     static func scale(size: CGSize, safeTop: CGFloat, safeBottom: CGFloat) -> CGFloat {
         let frame = worldFrame(room: RoomRules.bounds(for: size))
         let view = viewport(size: size, safeTop: safeTop, safeBottom: safeBottom)
-        return min(0.90, min(view.width / frame.width, view.height / frame.height))
+        return combatScale(proposed: min(0.90, min(view.width / frame.width, view.height / frame.height)),
+                           size: size, safeTop: safeTop, safeBottom: safeBottom)
     }
     static func offset(pilot: CGPoint, room: CGRect, size: CGSize,
                        safeTop: CGFloat, safeBottom: CGFloat, horizontalMargin: CGFloat = 20) -> CGPoint {

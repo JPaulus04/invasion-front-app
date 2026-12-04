@@ -21,6 +21,8 @@ on:
       - 'OutpostZero/TerrainHazards.swift'
       - 'assets/enemies/world2/**'
       - 'scripts/check_world2_simulator.py'
+      - 'scripts/check_release_campaign_camera.py'
+      - 'OutpostZero/RoomRules.swift'
       - 'scripts/check_build342_*.py'
       - 'scripts/check_frost_landscapes.py'
       - 'scripts/validate_toxic_environment.py'
@@ -31,7 +33,7 @@ on:
         description: Select world or hazard review
         type: choice
         default: toxic
-        options: [pilot, toxic, toxic-performance, frost, iron, hazards, all]
+        options: [pilot, toxic, toxic-performance, frost, iron, hazards, release-camera, all]
       floors:
         description: Authored floors or ranges to capture
         type: string
@@ -45,6 +47,35 @@ concurrency:
   group: environment-review-${{ github.ref }}-${{ inputs.world }}-${{ inputs.floors }}-${{ inputs.simulator_runner }}
   cancel-in-progress: true
 jobs:
+  release-campaign-camera:
+    if: github.event_name != 'workflow_dispatch' || inputs.world == 'release-camera' || inputs.world == 'all'
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Release simulator app
+        run: |
+          set -eo pipefail
+          brew install xcodegen
+          python3 -m pip install --break-system-packages 'Pillow>=11' 'shapely>=2,<3'
+          python3 scripts/generate_icon.py
+          xcodegen generate
+          xcodebuild -project OutpostZero.xcodeproj -scheme OutpostZero -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath DerivedData CODE_SIGNING_ALLOWED=NO COMPRESS_PNG_FILES=NO STRIP_PNG_TEXT=NO build | tee release-camera-build.log
+          mkdir -p simulator-app
+          ditto DerivedData/Build/Products/Release-iphonesimulator/OutpostZero.app simulator-app/OutpostZero.app
+          python3 scripts/check_build342_toxic_maps.py simulator-app/OutpostZero.app
+          python3 scripts/check_frost_landscapes.py simulator-app/OutpostZero.app
+      - name: Verify real Release rendering and camera in all four worlds
+        run: python3 scripts/check_release_campaign_camera.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-campaign-camera
+          path: |
+            release-camera-build.log
+            release-campaign-review/
   authored-pilot-source:
     if: github.event_name != 'workflow_dispatch' || inputs.world == 'pilot' || inputs.world == 'all' || (inputs.world == 'toxic' && inputs.floors == '1-30' && inputs.simulator_runner != 'macos-15-intel')
     runs-on: ubuntu-latest
