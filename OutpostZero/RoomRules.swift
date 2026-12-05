@@ -125,16 +125,35 @@ enum WorldOneFraming {
         CGRect(x: room.minX - 20, y: room.minY - 34,
                width: room.width + 40, height: room.height + 166)
     }
-    static func scale(size: CGSize, safeTop: CGFloat, safeBottom: CGFloat) -> CGFloat {
+    // Preserve world-space combat range while fitting a full 260-unit firing
+    // radius on either side of a centered pilot, plus actor clearance.
+    static func combatScale(proposed: CGFloat, size: CGSize, safeTop: CGFloat, safeBottom: CGFloat,
+                            firingRange: CGFloat = 260) -> CGFloat {
+        let view = viewport(size: size, safeTop: safeTop, safeBottom: safeBottom)
+        return min(proposed, max(1, view.width - 16) / (2 * firingRange + 40))
+    }
+    static func scale(size: CGSize, safeTop: CGFloat, safeBottom: CGFloat,
+                      coverageRoom: CGRect? = nil) -> CGFloat {
         let frame = worldFrame(room: RoomRules.bounds(for: size))
         let view = viewport(size: size, safeTop: safeTop, safeBottom: safeBottom)
-        return min(0.90, min(view.width / frame.width, view.height / frame.height))
+        let original = min(0.90, min(view.width / frame.width, view.height / frame.height))
+        let target = combatScale(proposed: original, size: size, safeTop: safeTop, safeBottom: safeBottom)
+        // The firing-range target is preferred, but a narrow or short survival
+        // arena must not expose uncovered world space. Preserve tactical fit.
+        let expanded = worldFrame(room: ArenaLayout.bounds(for: size))
+        var coverage = max(view.width / expanded.width, view.height / expanded.height)
+        if let room = coverageRoom {
+            let authored = worldFrame(room: room)
+            coverage = max(coverage, max(view.width / authored.width, view.height / authored.height))
+        }
+        return min(original, max(target, coverage))
     }
     static func offset(pilot: CGPoint, room: CGRect, size: CGSize,
-                       safeTop: CGFloat, safeBottom: CGFloat, horizontalMargin: CGFloat = 20) -> CGPoint {
+                       safeTop: CGFloat, safeBottom: CGFloat, horizontalMargin: CGFloat = 20,
+                       coverageRoom: CGRect? = nil) -> CGPoint {
         let view = viewport(size: size, safeTop: safeTop, safeBottom: safeBottom)
         let frame = worldFrame(room: room).insetBy(dx: -(horizontalMargin - 20), dy: 0)
-        let zoom = scale(size: size, safeTop: safeTop, safeBottom: safeBottom)
+        let zoom = scale(size: size, safeTop: safeTop, safeBottom: safeBottom, coverageRoom: coverageRoom)
         func axis(_ p: CGFloat, _ low: CGFloat, _ high: CGFloat,
                   _ vlow: CGFloat, _ vhigh: CGFloat) -> CGFloat {
             if (high - low) * zoom <= vhigh - vlow {
@@ -147,9 +166,9 @@ enum WorldOneFraming {
                        y: axis(pilot.y, frame.minY, frame.maxY, view.minY, view.maxY))
     }
     static func visibleWorldRect(offset: CGPoint, size: CGSize,
-                                 safeTop: CGFloat, safeBottom: CGFloat) -> CGRect {
+                                 safeTop: CGFloat, safeBottom: CGFloat, coverageRoom: CGRect? = nil) -> CGRect {
         let view = viewport(size: size, safeTop: safeTop, safeBottom: safeBottom)
-        let zoom = scale(size: size, safeTop: safeTop, safeBottom: safeBottom)
+        let zoom = scale(size: size, safeTop: safeTop, safeBottom: safeBottom, coverageRoom: coverageRoom)
         return CGRect(x: (view.minX - offset.x) / zoom, y: (view.minY - offset.y) / zoom,
                       width: view.width / zoom, height: view.height / zoom)
     }

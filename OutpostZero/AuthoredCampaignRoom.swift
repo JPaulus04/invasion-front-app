@@ -1,8 +1,21 @@
 import SpriteKit
+import ImageIO
 
 /// A room's source artwork and all gameplay placements share one transform.
 struct AuthoredCampaignRoom {
     static let frostWorldID = 3
+
+    static func requiresAuthoredLandscape(worldID: Int, floor: Int) -> Bool {
+        (worldID == 1 || worldID == frostWorldID) && (1...30).contains(floor)
+    }
+
+    // The packaged PNG's pixel dimensions, not UIKit point size or device scale,
+    // define the traced map. Accept the two XcodeGen resource layouts explicitly.
+    private static func resourceURL(_ name: String, extension ext: String, worldID: Int) -> URL? {
+        let folder = worldID == frostWorldID ? "FrostLandscapes" : "ToxicLandscapes"
+        return Bundle.main.url(forResource: name, withExtension: ext) ??
+            Bundle.main.url(forResource: name, withExtension: ext, subdirectory: folder)
+    }
 
     let worldID: Int
     let cameraReferenceHeight: CGFloat
@@ -28,16 +41,16 @@ struct AuthoredCampaignRoom {
         let exit: [Int]
         let navigation: [[Int]]
 
-        private static func load(_ resource: String, floors: ClosedRange<Int>) -> [Trace] {
-            guard let url = Bundle.main.url(forResource: resource, withExtension: "json"),
+        private static func load(_ resource: String, floors: ClosedRange<Int>, worldID: Int) -> [Trace] {
+            guard let url = AuthoredCampaignRoom.resourceURL(resource, extension: "json", worldID: worldID),
                   let data = try? Data(contentsOf: url),
                   let traces = try? JSONDecoder().decode([Trace].self, from: data),
                   traces.map(\.floor) == Array(floors) else { return [] }
             return traces
         }
 
-        private static let toxic = load("toxic_room_maps", floors: 2...30)
-        private static let frost = load("frost_room_maps", floors: 1...30)
+        private static let toxic = load("toxic_room_maps", floors: 2...30, worldID: 1)
+        private static let frost = load("frost_room_maps", floors: 1...30, worldID: AuthoredCampaignRoom.frostWorldID)
 
         static func room(_ floor: Int, worldID: Int) -> Self? {
             if worldID == 1 && (2...30).contains(floor) && !toxic.isEmpty { return toxic[floor - 2] }
@@ -53,10 +66,15 @@ struct AuthoredCampaignRoom {
         let pilot = worldID == 1 && floor == 1
         guard pilot || trace != nil else { return nil }
         let asset = trace?.asset ?? ToxicRoomOneMap.asset
-        guard let url = Bundle.main.url(forResource: asset, withExtension: "png"),
-              let image = UIImage(contentsOfFile: url.path),
-              image.size == CGSize(width: CGFloat(trace?.width ?? 1448),
-                                   height: CGFloat(trace?.height ?? 1086)) else { return nil }
+        guard let url = resourceURL(asset, extension: "png", worldID: worldID),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let pixels = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              pixels.width == (trace?.width ?? 1448),
+              pixels.height == (trace?.height ?? 1086) else {
+            print("[LANDSCAPE ERROR] worldID=\(worldID) floor=\(floor) asset=\(asset) missing or invalid PNG")
+            return nil
+        }
+        let image = UIImage(cgImage: pixels, scale: 1, orientation: .up)
 
         let presentation = worldID == 1 ? ToxicRoomPresentation.refinement[floor] : nil
         let texture = survival && presentation != nil
